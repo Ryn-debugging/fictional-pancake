@@ -1,0 +1,78 @@
+package com.mangaflow.app.presentation.navigation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+
+@Composable
+fun rememberMangaFlowAppState(
+    navController: NavHostController = rememberNavController()
+): MangaFlowAppState = remember(navController) {
+    MangaFlowAppState(navController = navController)
+}
+
+/**
+ * UI navigation state holder managing top-level tab switching, secondary route navigation,
+ * and adaptive bottom bar visibility.
+ */
+@Stable
+class MangaFlowAppState(
+    val navController: NavHostController
+) {
+    val topLevelDestinations: List<TopLevelDestination> = TopLevelDestination.entries
+
+    val currentDestination: NavDestination?
+        @Composable get() = navController.currentBackStackEntryAsState().value?.destination
+
+    val currentTopLevelDestination: TopLevelDestination?
+        @Composable get() {
+            val destination = currentDestination ?: return null
+            return topLevelDestinations.firstOrNull { topLevel ->
+                destination.hierarchy.any { it.hasRoute(topLevel.routeClass) }
+            }
+        }
+
+    val shouldShowBottomBar: Boolean
+        @Composable get() {
+            val destination = currentDestination ?: return true
+            val isFullScreenRoute = destination.hasRoute<MangaDetailRoute>() ||
+                destination.hasRoute<ReaderRoute>() ||
+                destination.hasRoute<HistoryRoute>()
+            return !isFullScreenRoute
+        }
+
+    fun navigateToTopLevelDestination(destination: TopLevelDestination) {
+        navController.navigate(destination.route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun navigateToHistory() {
+        navController.navigate(HistoryRoute) {
+            launchSingleTop = true
+        }
+    }
+
+    fun navigateToMangaDetail(mangaId: Long) {
+        navController.navigate(MangaDetailRoute(mangaId = mangaId))
+    }
+
+    fun navigateToReader(mangaId: Long, chapterId: Long) {
+        navController.navigate(ReaderRoute(mangaId = mangaId, chapterId = chapterId))
+    }
+
+    fun navigateBack() {
+        navController.popBackStack()
+    }
+}
