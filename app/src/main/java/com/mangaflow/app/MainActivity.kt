@@ -23,11 +23,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             val mainViewModel: MainViewModel = viewModel(factory = AppViewModelProvider.Factory)
             val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle()
+            val readerPreferences by mainViewModel.readerPreferences.collectAsStateWithLifecycle()
+            val isPreviewShowcase by mainViewModel.isPreviewShowcaseEnabled.collectAsStateWithLifecycle()
 
             MangaFlowTheme(themeMode = themeMode) {
                 MangaFlowApp(
                     currentThemeMode = themeMode,
-                    onSelectThemeMode = mainViewModel::setThemeMode
+                    onSelectThemeMode = mainViewModel::setThemeMode,
+                    readerPreferences = readerPreferences,
+                    onSelectReaderMode = mainViewModel::setDefaultReaderMode,
+                    onSelectReadingDirection = mainViewModel::setReadingDirection,
+                    onSelectReaderBackground = mainViewModel::setReaderBackground,
+                    isPreviewShowcaseEnabled = isPreviewShowcase,
+                    onTogglePreviewShowcase = mainViewModel::setPreviewShowcaseEnabled
                 )
             }
         }

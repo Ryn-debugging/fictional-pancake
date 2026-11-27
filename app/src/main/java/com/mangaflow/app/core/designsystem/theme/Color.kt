@@ -49,3 +49,20 @@ val BookmarkCoralLight = Color(0xFF98472F)
 val OnBookmarkCoralLight = Color(0xFFFFFFFF)
 val BookmarkCoralContainerLight = Color(0xFFFFDBD0)
 val OnBookmarkCoralContainerLight = Color(0xFF390C00)
+
+// Semantic ReadingStatus Accent Tones
+val StatusReadingAccent = Color(0xFF58C4DC)
+val StatusCompletedAccent = Color(0xFF4CD6A5)
+val StatusOnHoldAccent = Color(0xFFFFB95C)
+val StatusPlanAccent = Color(0xFF9FB4FF)
+
+// Editorial Cover Art Gradient Palettes (for placeholder covers & UI previews)
+val CoverGradients: List<Pair<Color, Color>> = listOf(
+    Color(0xFF1A3A52) to Color(0xFF0E1D2B),
+    Color(0xFF42213D) to Color(0xFF1A1224),
+    Color(0xFF1D4038) to Color(0xFF0E201E),
+    Color(0xFF4B2E1E) to Color(0xFF1F1412),
+    Color(0xFF282D54) to Color(0xFF121629),
+    Color(0xFF3B234A) to Color(0xFF171122)
+)
+

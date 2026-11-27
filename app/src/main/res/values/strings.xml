@@ -9,27 +9,45 @@
     <string name="nav_settings">Settings</string>
     <string name="nav_history">Reading History</string>
     <string name="nav_manga_detail">Manga Details</string>
-    <string name="nav_reader">Reader</string>
     <string name="nav_back">Navigate back</string>
 
-    <!-- Phase 1 Foundation Screen Descriptions -->
-    <string name="home_foundation_subtitle">Offline-first dashboard for recent reads, newly imported titles, and collection statistics.</string>
-    <string name="home_open_history">View Reading History</string>
-    <string name="home_browse_library">Go to Library</string>
+    <!-- Home -->
+    <string name="home_browse_library">Browse Library</string>
+    <string name="home_open_history">Reading History</string>
+    <string name="home_empty_title">Your Reading Desk is Ready</string>
+    <string name="home_empty_subtitle">Local CBZ comics and image folders you import will appear here with automatic chapter and page progress.</string>
 
-    <string name="library_foundation_subtitle">Personal comic and manga shelf ready for local CBZ and image folder collections.</string>
-    <string name="library_open_search">Search Collection</string>
+    <!-- Library -->
+    <string name="library_open_search">Search Library</string>
+    <string name="library_toggle_layout">Switch grid or list layout</string>
+    <string name="library_sort_options">Sort library</string>
+    <string name="library_empty_title">Your Library is Empty</string>
+    <string name="library_empty_subtitle">Organize personal CBZ archives and image folders offline with custom categories, favorites, and reading statuses.</string>
+    <string name="library_filter_empty_title">No Matching Titles</string>
+    <string name="library_filter_empty_subtitle">No titles in your collection match the active status or favorites filter.</string>
+    <string name="library_clear_filters">Reset Filters</string>
 
-    <string name="search_foundation_subtitle">Fast local search across titles, authors, reading statuses, and categories.</string>
+    <!-- Search -->
+    <string name="search_placeholder">Search titles, authors, or categories…</string>
+    <string name="search_clear">Clear search query</string>
+    <string name="search_empty_library_title">Nothing Indexed Yet</string>
+    <string name="search_empty_library_subtitle">Once local manga or comic archives are imported into your Library, you can filter them instantly here.</string>
+    <string name="search_no_results_title">No Results Found</string>
 
-    <string name="settings_foundation_subtitle">Appearance, reader defaults, local storage management, and backup preferences.</string>
+    <!-- History -->
+    <string name="history_empty_title">No Reading Activity Yet</string>
+    <string name="history_empty_subtitle">Chapters you open in the MangaFlow reader will be recorded automatically with your exact page position.</string>
+
+    <!-- Settings -->
     <string name="settings_theme_section_title">Appearance Theme</string>
+    <string name="settings_theme_section_subtitle">Dark-first palette crafted for comfortable low-light reading.</string>
     <string name="theme_mode_dark">Dark</string>
     <string name="theme_mode_light">Light</string>
     <string name="theme_mode_system">System</string>
-
-    <string name="history_foundation_subtitle">Automatic chapter and page reading history will appear here as you read.</string>
-    <string name="detail_foundation_subtitle">Title metadata, reading status, categories, and chapter list.</string>
-    <string name="detail_open_reader_preview">Open Reader Route</string>
-    <string name="reader_foundation_subtitle">Memory-safe vertical scroll and horizontal pager reader engine.</string>
+    <string name="settings_reader_section_title">Reader Defaults</string>
+    <string name="settings_reader_section_subtitle">Configure preferred page layout, direction, and canvas tone.</string>
+    <string name="settings_showcase_title">UI Preview Showcase</string>
+    <string name="settings_showcase_subtitle">Temporarily populate screens with sample preview cards to inspect Phase 2 layouts.</string>
+    <string name="settings_about_title">About MangaFlow</string>
+    <string name="settings_about_body">Offline-first native Android manga and comic reader. Local storage only — no accounts, tracking, or unauthorized sources.</string>
 </resources>

@@ -1,5 +1,10 @@
 package com.mangaflow.app.presentation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,6 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import com.mangaflow.app.domain.model.ReaderBackground
+import com.mangaflow.app.domain.model.ReaderMode
+import com.mangaflow.app.domain.model.ReaderPreferences
+import com.mangaflow.app.domain.model.ReadingDirection
 import com.mangaflow.app.domain.model.ThemeMode
 import com.mangaflow.app.presentation.navigation.MangaFlowAppState
 import com.mangaflow.app.presentation.navigation.MangaFlowNavHost
@@ -28,6 +37,12 @@ fun MangaFlowApp(
     currentThemeMode: ThemeMode,
     onSelectThemeMode: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
+    readerPreferences: ReaderPreferences = ReaderPreferences(),
+    onSelectReaderMode: (ReaderMode) -> Unit = {},
+    onSelectReadingDirection: (ReadingDirection) -> Unit = {},
+    onSelectReaderBackground: (ReaderBackground) -> Unit = {},
+    isPreviewShowcaseEnabled: Boolean = false,
+    onTogglePreviewShowcase: (Boolean) -> Unit = {},
     appState: MangaFlowAppState = rememberMangaFlowAppState()
 ) {
     val activeTopLevel = appState.currentTopLevelDestination
@@ -37,7 +52,11 @@ fun MangaFlowApp(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (appState.shouldShowBottomBar) {
+            AnimatedVisibility(
+                visible = appState.shouldShowBottomBar,
+                enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+                exit = fadeOut() + slideOutVertically(targetOffsetY = { it })
+            ) {
                 MangaFlowBottomBar(
                     destinations = appState.topLevelDestinations,
                     currentDestination = activeTopLevel,
@@ -50,6 +69,12 @@ fun MangaFlowApp(
             appState = appState,
             currentThemeMode = currentThemeMode,
             onSelectThemeMode = onSelectThemeMode,
+            readerPreferences = readerPreferences,
+            onSelectReaderMode = onSelectReaderMode,
+            onSelectReadingDirection = onSelectReadingDirection,
+            onSelectReaderBackground = onSelectReaderBackground,
+            isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
+            onTogglePreviewShowcase = onTogglePreviewShowcase,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)

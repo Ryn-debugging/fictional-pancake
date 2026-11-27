@@ -7,8 +7,9 @@
 ## Current Milestone Status
 
 - **Phase 0 — Environment Inspection:** Completed
-- **Phase 1 — Project Foundation:** Completed (Gradle 8.8, AGP 8.5.2, Kotlin 2.0.21, Material 3 Dark/Light/System theme, Constructor-based DI, Type-safe Navigation Compose, Robolectric + Compose UI tests)
-- **Phase 2 — UI Foundation:** Planned (awaiting approval)
+- **Phase 1 — Project Foundation:** Completed
+- **Phase 2 — UI Foundation:** Completed (Reusable Material 3 component library, responsive Home/Library/Search/History/Detail/Reader/Settings UI, Loading/Empty/Error states, 19/19 JVM & Robolectric Compose UI tests)
+- **Phase 3 — Database:** Planned (awaiting approval)
 
 ---
 

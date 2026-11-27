@@ -1,47 +1,450 @@
 package com.mangaflow.app.presentation.detail
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mangaflow.app.R
-import com.mangaflow.app.core.designsystem.component.FoundationDestinationScaffold
+import com.mangaflow.app.core.common.UiLoadState
+import com.mangaflow.app.core.designsystem.component.ErrorStateView
+import com.mangaflow.app.core.designsystem.component.LoadingStateView
+import com.mangaflow.app.core.designsystem.component.MangaCoverArt
+import com.mangaflow.app.core.designsystem.component.ReadingProgressBar
+import com.mangaflow.app.core.designsystem.component.ReadingStatusBadge
+import com.mangaflow.app.core.designsystem.component.SectionHeader
+import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
+import com.mangaflow.app.domain.model.ChapterItem
+import com.mangaflow.app.domain.model.MangaItem
+import com.mangaflow.app.domain.model.ReadingStatus
+import com.mangaflow.app.domain.model.ThemeMode
+import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
 
+/**
+ * Presentation payload for [MangaDetailScreen].
+ */
+data class MangaDetailUiModel(
+    val manga: MangaItem,
+    val chapters: List<ChapterItem>
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MangaDetailScreen(
     mangaId: Long,
     onNavigateBack: () -> Unit,
     onOpenChapter: (mangaId: Long, chapterId: Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    loadState: UiLoadState<MangaDetailUiModel>? = null,
+    onRetry: (() -> Unit)? = null
 ) {
-    FoundationDestinationScaffold(
-        title = stringResource(R.string.nav_manga_detail),
-        subtitle = stringResource(R.string.detail_foundation_subtitle),
-        icon = Icons.AutoMirrored.Outlined.MenuBook,
-        screenTestTag = "screen_manga_detail",
-        onNavigateBack = onNavigateBack,
+    val resolvedLoadState = loadState ?: UiLoadState.Success(defaultDetailForId(mangaId))
+
+    var isFavoriteOverride by rememberSaveable(mangaId) { mutableStateOf<Boolean?>(null) }
+    var statusOverride by rememberSaveable(mangaId) { mutableStateOf<ReadingStatus?>(null) }
+
+    Scaffold(
         modifier = modifier
-    ) {
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = "Manga ID: $mangaId",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        FilledTonalButton(
-            onClick = { onOpenChapter(mangaId, 1L) },
-            modifier = Modifier.testTag("detail_open_reader_button")
-        ) {
-            Text(text = stringResource(R.string.detail_open_reader_preview))
+            .fillMaxSize()
+            .testTag("screen_manga_detail"),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.nav_manga_detail),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.testTag("nav_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back)
+                        )
+                    }
+                },
+                actions = {
+                    if (resolvedLoadState is UiLoadState.Success) {
+                        val fav = isFavoriteOverride ?: resolvedLoadState.data.manga.isFavorite
+                        IconButton(
+                            onClick = { isFavoriteOverride = !fav },
+                            modifier = Modifier.testTag("detail_favorite_button")
+                        ) {
+                            Icon(
+                                imageVector = if (fav) {
+                                    Icons.Filled.Favorite
+                                } else {
+                                    Icons.Outlined.FavoriteBorder
+                                },
+                                contentDescription = if (fav) {
+                                    "Remove from favorites"
+                                } else {
+                                    "Add to favorites"
+                                },
+                                tint = if (fav) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    MaterialTheme.colorScheme.onBackground
+                                }
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                )
+            )
         }
+    ) { innerPadding ->
+        AnimatedContent(
+            targetState = resolvedLoadState,
+            label = "detail_state_transition",
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) { state ->
+            when (state) {
+                UiLoadState.Loading -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    ) {
+                        LoadingStateView(message = "Loading manga metadata…")
+                    }
+                }
+
+                is UiLoadState.Error -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        ErrorStateView(
+                            title = "Could Not Open Title",
+                            message = state.message,
+                            onRetry = onRetry
+                        )
+                    }
+                }
+
+                is UiLoadState.Success -> {
+                    val detail = state.data
+                    val activeStatus = statusOverride ?: detail.manga.status
+                    val firstChapterId = detail.chapters.firstOrNull()?.id ?: 1L
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                MangaCoverArt(
+                                    title = detail.manga.title,
+                                    paletteIndex = detail.manga.coverPaletteIndex,
+                                    formatLabel = detail.manga.formatLabel,
+                                    modifier = Modifier
+                                        .width(112.dp)
+                                        .aspectRatio(2f / 3f)
+                                )
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ReadingStatusBadge(status = activeStatus)
+
+                                    Text(
+                                        text = detail.manga.title,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+
+                                    Text(
+                                        text = detail.manga.author,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    Text(
+                                        text = "Manga ID: ${detail.manga.id}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Button(
+                                onClick = { onOpenChapter(detail.manga.id, firstChapterId) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("detail_open_reader_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (detail.manga.readChapters > 0) {
+                                        "Continue Reading"
+                                    } else {
+                                        "Start Reading"
+                                    }
+                                )
+                            }
+                        }
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Reading Status",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(ReadingStatus.entries) { status ->
+                                        FilterChip(
+                                            selected = activeStatus == status,
+                                            onClick = { statusOverride = status },
+                                            label = { Text(text = status.displayName) },
+                                            modifier = Modifier.testTag(
+                                                "detail_status_chip_${status.name.lowercase()}"
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Synopsis",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = detail.manga.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    if (detail.manga.categories.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            detail.manga.categories.forEach { category ->
+                                                AssistChip(
+                                                    onClick = {},
+                                                    label = { Text(text = category) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            SectionHeader(
+                                title = "Chapters",
+                                badgeCount = detail.chapters.size
+                            )
+                        }
+
+                        items(detail.chapters, key = { it.id }) { chapter ->
+                            ChapterRowCard(
+                                chapter = chapter,
+                                onClick = { onOpenChapter(detail.manga.id, chapter.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterRowCard(
+    chapter: ChapterItem,
+    onClick: () -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("chapter_row_${chapter.id}"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = chapter.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (chapter.isCompleted) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = chapter.releaseOrImportDate,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (chapter.isCompleted) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = "Completed",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (chapter.totalPages > 0 && chapter.currentPage > 0 && !chapter.isCompleted) {
+                ReadingProgressBar(
+                    progress = chapter.progressFraction,
+                    trackHeight = 4.dp,
+                    leadingLabel = "Page ${chapter.currentPage} of ${chapter.totalPages}",
+                    trailingLabel = "${(chapter.progressFraction * 100).toInt()}%"
+                )
+            }
+        }
+    }
+}
+
+private fun defaultDetailForId(mangaId: Long): MangaDetailUiModel {
+    val match = MangaFlowPreviewData.sampleMangaList.firstOrNull { it.id == mangaId }
+        ?: MangaItem(
+            id = mangaId,
+            title = "Local Manga Volume #$mangaId",
+            author = "Local Collection",
+            description = "Ready to display imported local chapter archives, metadata, categories, and persistent page progress.",
+            status = ReadingStatus.PLAN_TO_READ,
+            isFavorite = false,
+            categories = listOf("Local Archive"),
+            formatLabel = "CBZ",
+            coverPaletteIndex = (mangaId % 6).toInt(),
+            totalChapters = 1,
+            readChapters = 0
+        )
+    return MangaDetailUiModel(
+        manga = match,
+        chapters = if (MangaFlowPreviewData.sampleMangaList.any { it.id == mangaId }) {
+            MangaFlowPreviewData.chaptersForManga(mangaId)
+        } else {
+            listOf(
+                ChapterItem(
+                    id = 1L,
+                    mangaId = mangaId,
+                    chapterNumber = 1,
+                    title = "Chapter 1",
+                    currentPage = 0,
+                    totalPages = 24,
+                    releaseOrImportDate = "Local chapter slot"
+                )
+            )
+        }
+    )
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+private fun MangaDetailScreenDarkPreview() {
+    MangaFlowTheme(themeMode = ThemeMode.DARK) {
+        MangaDetailScreen(
+            mangaId = 1L,
+            onNavigateBack = {},
+            onOpenChapter = { _, _ -> }
+        )
     }
 }
