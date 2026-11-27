@@ -9,6 +9,7 @@ import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.fetch.SourceResult
 import coil.key.Keyer
+import coil.map.Mapper
 import coil.request.Options
 import com.mangaflow.app.core.util.FileFormatValidator
 import com.mangaflow.app.domain.model.ReaderPageSource
@@ -18,6 +19,14 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 import okio.Buffer
+
+/**
+ * Maps [ReaderPageSource.DirectUri] to an Android [Uri] so Coil streams local images and SAF URIs.
+ */
+class DirectPageUriMapper : Mapper<ReaderPageSource.DirectUri, Uri> {
+    override fun map(data: ReaderPageSource.DirectUri, options: Options): Uri =
+        Uri.parse(data.uri)
+}
 
 /**
  * Cache keyer for [ReaderPageSource.CbzEntry] so Coil caches decoded pages per archive + entry.

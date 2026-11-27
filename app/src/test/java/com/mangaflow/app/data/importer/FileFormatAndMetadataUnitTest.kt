@@ -47,6 +47,11 @@ class FileFormatAndMetadataUnitTest {
         assertTrue(FileFormatValidator.isSystemJunkEntry("../outside.png"))
         assertFalse(FileFormatValidator.isSupportedImageName("__MACOSX/page1.png"))
         assertTrue(FileFormatValidator.isSupportedImageName("chapter_01/page_01.webp"))
+        assertTrue(FileFormatValidator.isArchiveName("volume_01.cbz"))
+        assertTrue(FileFormatValidator.isArchiveName("volume_01.zip"))
+        assertTrue(FileFormatValidator.isCbzName("volume_01.zip"))
+        assertEquals(SupportedLocalFileType.CBZ, FileFormatValidator.classifyByExtension("volume_01.zip"))
+        assertEquals("application/zip", FileFormatValidator.mimeTypeForFilename("volume_01.zip"))
     }
 
     @Test
@@ -77,12 +82,19 @@ class FileFormatAndMetadataUnitTest {
         val brokenXml = "<ComicInfo><Series>Unclosed"
         assertNull(ComicInfoMetadataParser.parse(ByteArrayInputStream(brokenXml.toByteArray())))
 
-        // Filename fallback inference
+        // Filename fallback inference for .cbz and .zip
         val inferred = ComicInfoMetadataParser.inferFromDisplayName(
             "[Mio Sakurai] Lanterns Over Kamo - Ch. 04.cbz"
         )
         assertEquals("Mio Sakurai", inferred.author)
         assertEquals("Lanterns Over Kamo", inferred.seriesTitle)
         assertEquals(4.0, inferred.chapterNumber ?: 0.0, 0.001)
+
+        val zipInferred = ComicInfoMetadataParser.inferFromDisplayName(
+            "[Mio Sakurai] Lanterns Over Kamo - Ch. 05.zip"
+        )
+        assertEquals("Mio Sakurai", zipInferred.author)
+        assertEquals("Lanterns Over Kamo", zipInferred.seriesTitle)
+        assertEquals(5.0, zipInferred.chapterNumber ?: 0.0, 0.001)
     }
 }

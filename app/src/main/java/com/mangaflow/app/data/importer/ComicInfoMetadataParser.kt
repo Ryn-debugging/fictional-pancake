@@ -101,7 +101,7 @@ object ComicInfoMetadataParser {
         val withoutExt = rawName
             .substringAfterLast('/')
             .substringAfterLast('\\')
-            .replace(Regex("""(?i)\.(cbz|jpg|jpeg|png|webp)$"""), "")
+            .replace(Regex("""(?i)\.(cbz|zip|jpg|jpeg|png|webp)$"""), "")
             .replace('_', ' ')
             .trim()
 

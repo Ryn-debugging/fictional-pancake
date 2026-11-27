@@ -68,8 +68,16 @@ class MangaFlowAppState(
         navController.navigate(MangaDetailRoute(mangaId = mangaId))
     }
 
-    fun navigateToReader(mangaId: Long, chapterId: Long) {
-        navController.navigate(ReaderRoute(mangaId = mangaId, chapterId = chapterId))
+    fun navigateToReader(
+        mangaId: Long,
+        chapterId: Long,
+        replaceCurrent: Boolean = false
+    ) {
+        navController.navigate(ReaderRoute(mangaId = mangaId, chapterId = chapterId)) {
+            if (replaceCurrent) {
+                popUpTo<ReaderRoute> { inclusive = true }
+            }
+        }
     }
 
     fun navigateBack() {

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import coil.ImageLoader
 import coil.fetch.SourceResult
@@ -13,6 +14,7 @@ import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.di.DefaultAppContainer
 import com.mangaflow.app.data.image.CbzPageFetcher
 import com.mangaflow.app.data.local.database.MangaFlowDatabase
+import com.mangaflow.app.data.local.database.migration.DatabaseMigrations
 import com.mangaflow.app.domain.model.ReaderPageSource
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -111,6 +113,135 @@ class LocalImportIntegrationTest {
         )
         val fetched = fetcher.fetch()
         assertTrue(fetched is SourceResult)
+    }
+
+    @Test
+    fun `imports valid ZIP archive with ordered pages, thumbnail, ZIP label, and CbzPageFetcher streaming`() = runTest {
+        val zipFile = createSampleCbzFile(
+            fileName = "Amber_Signal_Ch2.zip",
+            comicInfoXml = null,
+            pageNames = listOf("03.png", "01.png", "02.png"),
+            includeJunkEntries = true
+        )
+
+        val result = container.localImportRepository.importDocuments(listOf(Uri.fromFile(zipFile)))
+        assertTrue("Expected ZIP import success, got $result", result is AppResult.Success)
+        val summary = (result as AppResult.Success).data
+        assertEquals(1, summary.importedMangaCount)
+        assertEquals(1, summary.importedChapterCount)
+
+        val manga = container.mangaRepository.observeLibraryManga().first().single()
+        assertEquals("Amber Signal", manga.title)
+        assertEquals("ZIP", manga.formatLabel)
+        assertNotNull(manga.coverUri)
+
+        val coverFile = Uri.parse(manga.coverUri).path?.let(::File)
+        assertTrue("Generated ZIP cover thumbnail must exist", coverFile?.exists() == true && coverFile.length() > 0L)
+
+        val chapter = container.chapterRepository.observeChaptersForManga(manga.id).first().single()
+        assertEquals(3, chapter.totalPages)
+
+        val pagesResult = container.chapterPageLoader.loadPages(chapter)
+        assertTrue(pagesResult is AppResult.Success)
+        val pages = (pagesResult as AppResult.Success).data
+        assertEquals(
+            listOf("01.png", "02.png", "03.png"),
+            pages.map { (it as ReaderPageSource.CbzEntry).entryPath }
+        )
+
+        val fetcher = CbzPageFetcher.Factory(context).create(
+            data = pages.first() as ReaderPageSource.CbzEntry,
+            options = Options(context),
+            imageLoader = ImageLoader(context)
+        )
+        assertTrue(fetcher.fetch() is SourceResult)
+    }
+
+    @Test
+    fun `imported CBZ and ZIP manga, chapters, cover thumbnails, and streamed pages persist across full app restart`() = runTest {
+        val dbFile = File(tempFolder.root, "local_import_restart.db")
+        fun buildFileBackedDb(ctx: Context): MangaFlowDatabase = Room.databaseBuilder(
+            ctx.applicationContext,
+            MangaFlowDatabase::class.java,
+            dbFile.absolutePath
+        )
+            .allowMainThreadQueries()
+            .addMigrations(*DatabaseMigrations.ALL)
+            .build()
+
+        val cbzFile = createSampleCbzFile(
+            fileName = "Clockwork_Ferry_Ch1.cbz",
+            comicInfoXml = """
+                <ComicInfo>
+                    <Series>Clockwork Ferry</Series>
+                    <Title>Chapter 1 — Pier Zero</Title>
+                    <Number>1</Number>
+                    <Writer>Kei Tachibana</Writer>
+                </ComicInfo>
+            """.trimIndent(),
+            pageNames = listOf("p2.png", "p1.png"),
+            includeJunkEntries = false
+        )
+        val zipFile = createSampleCbzFile(
+            fileName = "Paper_Lanterns_Ch1.zip",
+            comicInfoXml = null,
+            pageNames = listOf("page_2.png", "page_1.png"),
+            includeJunkEntries = false
+        )
+
+        val firstContainer = DefaultAppContainer(
+            context = context,
+            databaseProvider = ::buildFileBackedDb
+        )
+        val firstImport = firstContainer.localImportRepository.importDocuments(
+            listOf(Uri.fromFile(cbzFile), Uri.fromFile(zipFile))
+        )
+        assertTrue("Expected import success, got $firstImport", firstImport is AppResult.Success)
+        firstContainer.database.close()
+
+        // Instantiate a brand-new MangaFlowDatabase + DefaultAppContainer on the exact same DB file
+        val restartedContainer = DefaultAppContainer(
+            context = context,
+            databaseProvider = ::buildFileBackedDb
+        )
+        try {
+            val libraryItems = restartedContainer.mangaRepository.observeLibraryManga().first()
+            assertEquals(2, libraryItems.size)
+
+            val cbzManga = libraryItems.first { it.title == "Clockwork Ferry" }
+            val zipManga = libraryItems.first { it.title == "Paper Lanterns" }
+            assertEquals("CBZ", cbzManga.formatLabel)
+            assertEquals("ZIP", zipManga.formatLabel)
+            assertNotNull(cbzManga.coverUri)
+            assertNotNull(zipManga.coverUri)
+            assertTrue(Uri.parse(cbzManga.coverUri).path?.let(::File)?.exists() == true)
+            assertTrue(Uri.parse(zipManga.coverUri).path?.let(::File)?.exists() == true)
+
+            val cbzChapter = restartedContainer.chapterRepository.observeChaptersForManga(cbzManga.id).first().single()
+            val zipChapter = restartedContainer.chapterRepository.observeChaptersForManga(zipManga.id).first().single()
+            assertEquals(2, cbzChapter.totalPages)
+            assertEquals(2, zipChapter.totalPages)
+
+            val cbzPages = (restartedContainer.chapterPageLoader.loadPages(cbzChapter) as AppResult.Success).data
+            val zipPages = (restartedContainer.chapterPageLoader.loadPages(zipChapter) as AppResult.Success).data
+            assertEquals(
+                listOf("p1.png", "p2.png"),
+                cbzPages.map { (it as ReaderPageSource.CbzEntry).entryPath }
+            )
+            assertEquals(
+                listOf("page_1.png", "page_2.png"),
+                zipPages.map { (it as ReaderPageSource.CbzEntry).entryPath }
+            )
+
+            val zipFetch = CbzPageFetcher.Factory(context).create(
+                data = zipPages.first() as ReaderPageSource.CbzEntry,
+                options = Options(context),
+                imageLoader = ImageLoader(context)
+            ).fetch()
+            assertTrue(zipFetch is SourceResult)
+        } finally {
+            restartedContainer.database.close()
+        }
     }
 
     @Test

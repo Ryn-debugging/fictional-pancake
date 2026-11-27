@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.data.reader.LocalChapterPageLoader
+import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -24,13 +26,17 @@ class ReaderViewModel(
     private val chapterPageLoader: LocalChapterPageLoader? = null
 ) : ViewModel() {
 
+    private val promotedMangaIds = ConcurrentHashMap.newKeySet<Long>()
+    private val lastSavedProgressByChapter = ConcurrentHashMap<Long, SavedProgressSnapshot>()
+
     fun observeSession(mangaId: Long, chapterId: Long): Flow<UiLoadState<ReaderSessionModel>?> =
         combine(
             mangaRepository.observeMangaById(mangaId),
             chapterRepository.observeChaptersForManga(mangaId),
             readingProgressRepository.observeProgressForChapter(chapterId)
         ) { manga, chapters, progress ->
-            val chapter = chapters.firstOrNull { it.id == chapterId }
+            val currentIndex = chapters.indexOfFirst { it.id == chapterId }
+            val chapter = if (currentIndex >= 0) chapters[currentIndex] else null
             if (manga != null && chapter != null) {
                 val pagesResult = if (chapterPageLoader != null && chapter.sourceUri.isNotBlank()) {
                     chapterPageLoader.loadPages(chapter)
@@ -47,6 +53,16 @@ class ReaderViewModel(
                             ?: chapter.totalPages.takeIf { it > 0 }
                             ?: 1
                         val savedPage = progress?.currentPage?.takeIf { it > 0 } ?: 1
+                        val previousChapterId = if (currentIndex > 0) {
+                            chapters[currentIndex - 1].id
+                        } else {
+                            null
+                        }
+                        val nextChapterId = if (currentIndex in 0 until chapters.lastIndex) {
+                            chapters[currentIndex + 1].id
+                        } else {
+                            null
+                        }
                         UiLoadState.Success(
                             ReaderSessionModel(
                                 mangaId = manga.id,
@@ -55,6 +71,10 @@ class ReaderViewModel(
                                 chapterTitle = chapter.title,
                                 totalPages = totalPages,
                                 initialPage = savedPage.coerceIn(1, totalPages),
+                                initialScrollOffset = progress?.scrollOffset?.coerceAtLeast(0) ?: 0,
+                                previousChapterId = previousChapterId,
+                                nextChapterId = nextChapterId,
+                                chapterNumberLabel = "Ch. ${chapter.chapterNumber}",
                                 pages = resolvedPages
                             )
                         ) as UiLoadState<ReaderSessionModel>
@@ -74,16 +94,44 @@ class ReaderViewModel(
         totalPages: Int,
         scrollOffset: Int = 0
     ) {
+        val normalizedPage = currentPage.coerceAtLeast(1)
+        val normalizedTotal = totalPages.coerceAtLeast(1)
+        val normalizedOffset = scrollOffset.coerceAtLeast(0)
+        val snapshot = SavedProgressSnapshot(
+            page = normalizedPage,
+            totalPages = normalizedTotal,
+            scrollOffset = normalizedOffset
+        )
+        if (lastSavedProgressByChapter[chapterId] == snapshot) {
+            return
+        }
+        lastSavedProgressByChapter[chapterId] = snapshot
+
         viewModelScope.launch {
             if (chapterRepository.getChapterById(chapterId) != null) {
                 readingProgressRepository.recordProgress(
                     mangaId = mangaId,
                     chapterId = chapterId,
-                    currentPage = currentPage,
-                    totalPages = totalPages,
-                    scrollOffset = scrollOffset
+                    currentPage = normalizedPage,
+                    totalPages = normalizedTotal,
+                    scrollOffset = normalizedOffset
                 )
+                if (promotedMangaIds.add(mangaId)) {
+                    val manga = mangaRepository.getMangaById(mangaId)
+                    if (manga != null && manga.status == ReadingStatus.PLAN_TO_READ) {
+                        mangaRepository.updateReadingStatus(
+                            mangaId = mangaId,
+                            status = ReadingStatus.READING
+                        )
+                    }
+                }
             }
         }
     }
+
+    private data class SavedProgressSnapshot(
+        val page: Int,
+        val totalPages: Int,
+        val scrollOffset: Int
+    )
 }

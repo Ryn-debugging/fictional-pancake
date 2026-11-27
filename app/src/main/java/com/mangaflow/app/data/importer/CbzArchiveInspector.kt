@@ -36,10 +36,10 @@ object CbzArchiveInspector {
         val rawStream = try {
             openStream()
         } catch (sec: SecurityException) {
-            return AppResult.Error("Read permission denied for CBZ archive", sec)
+            return AppResult.Error("Read permission denied for archive", sec)
         } catch (t: Throwable) {
-            return AppResult.Error("Unable to open CBZ archive: ${t.message ?: "I/O error"}", t)
-        } ?: return AppResult.Error("CBZ archive stream could not be opened")
+            return AppResult.Error("Unable to open archive: ${t.message ?: "I/O error"}", t)
+        } ?: return AppResult.Error("Archive stream could not be opened")
 
         return rawStream.use { stream ->
             val pushback = PushbackInputStream(stream, 12)
@@ -53,7 +53,7 @@ object CbzArchiveInspector {
             if (headerRead < 4 ||
                 FileFormatValidator.sniffBinaryHeader(header, headerRead) != SupportedLocalFileType.CBZ
             ) {
-                return@use AppResult.Error("Invalid CBZ file: missing ZIP header signature")
+                return@use AppResult.Error("Invalid archive file: missing ZIP header signature")
             }
             pushback.unread(header, 0, headerRead)
 
@@ -87,14 +87,14 @@ object CbzArchiveInspector {
                     }
                 }
             } catch (ze: ZipException) {
-                return@use AppResult.Error("Corrupted CBZ archive: ${ze.message ?: "invalid ZIP structure"}", ze)
+                return@use AppResult.Error("Corrupted archive: ${ze.message ?: "invalid ZIP structure"}", ze)
             } catch (t: Throwable) {
-                return@use AppResult.Error("Malformed or truncated CBZ archive: ${t.message ?: "read error"}", t)
+                return@use AppResult.Error("Malformed or truncated archive: ${t.message ?: "read error"}", t)
             }
 
             if (imageEntries.isEmpty() || !verifiedAtLeastOneImageHeader) {
                 return@use AppResult.Error(
-                    "CBZ archive contains no valid JPG, JPEG, PNG, or WEBP image pages"
+                    "Archive contains no valid JPG, JPEG, PNG, or WEBP image pages"
                 )
             }
 

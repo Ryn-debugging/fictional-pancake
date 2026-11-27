@@ -8,10 +8,11 @@ import com.mangaflow.app.core.di.AppContainer
 import com.mangaflow.app.core.di.DefaultAppContainer
 import com.mangaflow.app.data.image.CbzPageFetcher
 import com.mangaflow.app.data.image.CbzPageKeyer
+import com.mangaflow.app.data.image.DirectPageUriMapper
 
 /**
  * Application entrypoint holding the constructor-based [AppContainer] and configuring
- * a memory-bounded Coil [ImageLoader] capable of streaming individual `.cbz` archive pages.
+ * a memory-bounded Coil [ImageLoader] capable of streaming individual `.cbz`/`.zip` archive pages.
  */
 class MangaFlowApplication : Application(), ImageLoaderFactory {
 
@@ -27,6 +28,7 @@ class MangaFlowApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
+            add(DirectPageUriMapper())
             add(CbzPageKeyer())
             add(CbzPageFetcher.Factory(this@MangaFlowApplication))
         }

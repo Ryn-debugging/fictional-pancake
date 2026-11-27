@@ -409,7 +409,7 @@ private fun LocalImportPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Select legally obtained CBZ comic archives, standalone images (JPG, PNG, WEBP), or a local manga folder via Android Storage Access Framework.",
+                    text = "Select legally obtained .cbz / .zip comic archives, standalone images (.jpg, .png, .webp), or a local manga folder via Android Storage Access Framework.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -421,7 +421,7 @@ private fun LocalImportPickerDialog(
                 ) {
                     Icon(imageVector = Icons.Outlined.Description, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "Select CBZ or Image Files")
+                    Text(text = "Select CBZ / ZIP or Image Files")
                 }
                 OutlinedButton(
                     onClick = onPickFolder,

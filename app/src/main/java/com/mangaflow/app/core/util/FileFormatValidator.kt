@@ -47,15 +47,18 @@ object FileFormatValidator {
         return extensionOf(fileNameOrPath) in SupportedImageExtensions
     }
 
-    fun isCbzName(fileNameOrPath: String): Boolean {
+    fun isArchiveName(fileNameOrPath: String): Boolean {
         if (isSystemJunkEntry(fileNameOrPath)) return false
-        return extensionOf(fileNameOrPath) == "cbz"
+        val ext = extensionOf(fileNameOrPath)
+        return ext == "cbz" || ext == "zip"
     }
+
+    fun isCbzName(fileNameOrPath: String): Boolean = isArchiveName(fileNameOrPath)
 
     fun classifyByExtension(fileNameOrPath: String): SupportedLocalFileType? {
         if (isSystemJunkEntry(fileNameOrPath)) return null
         return when (extensionOf(fileNameOrPath)) {
-            "cbz" -> SupportedLocalFileType.CBZ
+            "cbz", "zip" -> SupportedLocalFileType.CBZ
             "jpg", "jpeg" -> SupportedLocalFileType.JPEG
             "png" -> SupportedLocalFileType.PNG
             "webp" -> SupportedLocalFileType.WEBP
@@ -68,6 +71,7 @@ object FileFormatValidator {
         "png" -> "image/png"
         "webp" -> "image/webp"
         "cbz" -> "application/vnd.comicbook+zip"
+        "zip" -> "application/zip"
         else -> null
     }
 

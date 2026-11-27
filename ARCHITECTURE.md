@@ -35,22 +35,35 @@ Exported schema JSON files are version-controlled under `app/schemas/com.mangafl
 
 ---
 
-## 3. Local SAF Import & Page Streaming Pipeline (Phase 4)
+## 3. Local SAF Import & Page Streaming Pipeline (Phase 4 & ZIP Support)
 
 1. **SAF Selection & Persistable Permissions (`SafDocumentScanner`):**
-   - Supports `ActivityResultContracts.OpenMultipleDocuments` (files: `.cbz`, `.jpg`/`.jpeg`, `.png`, `.webp`) and `ActivityResultContracts.OpenDocumentTree` (flat chapter folders or multi-chapter series directories), taking persistable read permissions (`takePersistableUriPermission`) where supported by the provider.
+   - Supports `ActivityResultContracts.OpenMultipleDocuments` (files: `.cbz`, `.zip`, `.jpg`/`.jpeg`, `.png`, `.webp`) and `ActivityResultContracts.OpenDocumentTree` (flat chapter folders or multi-chapter series directories), taking persistable read permissions (`takePersistableUriPermission`) where supported by the provider.
 2. **Binary Validation & Natural Ordering (`FileFormatValidator`, `NaturalOrderComparator`):**
    - Verifies both file extension and binary magic-byte signatures (`PK\x03\x04` ZIP/CBZ, `FF D8 FF` JPEG, `89 50 4E 47` PNG, `RIFF....WEBP` WebP), filters OS junk entries (`__MACOSX`, `.DS_Store`, `Thumbs.db`), and sorts chapters/pages in natural alphanumeric order (`page_1`, `page_2`, `page_10`).
-3. **Streaming CBZ Inspection & Metadata (`CbzArchiveInspector`, `ComicInfoMetadataParser`):**
-   - Streams `.cbz` archives via `ZipInputStream` without unpacking entire archives into memory, blocks zip-slip traversal paths, parses embedded `ComicInfo.xml` (`Series`, `Title`, `Number`, `Writer`, `Summary`, `Genre`) with hardened `DocumentBuilderFactory` XML parsing, and falls back gracefully to filename heuristics when XML is absent or malformed.
+3. **Streaming Archive Inspection & Metadata (`CbzArchiveInspector`, `ComicInfoMetadataParser`):**
+   - Streams `.cbz` and `.zip` archives via `ZipInputStream` without unpacking entire archives into memory, blocks zip-slip traversal paths, parses embedded `ComicInfo.xml` (`Series`, `Title`, `Number`, `Writer`, `Summary`, `Genre`) with hardened `DocumentBuilderFactory` XML parsing, and falls back gracefully to filename heuristics when XML is absent or malformed.
 4. **Memory-Safe Thumbnail Generation (`ThumbnailGenerator`):**
    - Uses two-pass `BitmapFactory.Options` (`inJustDecodeBounds` + power-of-two `inSampleSize`) to write compact WebP cover thumbnails into `filesDir/thumbnails/` (excluded from cloud auto-backup).
-5. **On-Demand Reader Page Streaming (`LocalChapterPageLoader`, `CbzPageFetcher`):**
-   - `LocalChapterPageLoader` resolves `ChapterItem` sources (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) into ordered `ReaderPageSource` descriptors, while `MangaFlowApplication` registers `CbzPageFetcher.Factory` in its singleton Coil `ImageLoader` to stream individual `.cbz` entries directly into `ReaderScreen`.
+5. **On-Demand Reader Page Streaming (`LocalChapterPageLoader`, `CbzPageFetcher`, `DirectPageUriMapper`):**
+   - `LocalChapterPageLoader` resolves `ChapterItem` sources (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) into ordered `ReaderPageSource` descriptors (`ArchiveEntry`, `DirectUri`), while `MangaFlowApplication` registers `DirectPageUriMapper` and `CbzPageFetcher.Factory` in its singleton Coil `ImageLoader` to stream individual `.cbz`/`.zip` entries and direct image URIs into `ReaderScreen`.
 
 ---
 
-## 4. Dependency Injection & Navigation
+## 4. Reader Engine (Phase 5)
+
+- **Reading Modes & Direction (`ReaderScreen`, `ReaderPreferences`):**
+  - `ReaderMode.VERTICAL_SCROLL`: `LazyColumn` preserving `firstVisibleItemIndex` and `firstVisibleItemScrollOffset` in Room and restoring exact vertical scroll positions across restarts.
+  - `ReaderMode.HORIZONTAL_PAGER` & `ReaderMode.DOUBLE_PAGE`: Jetpack Compose `HorizontalPager` with RTL `reverseLayout` / LTR navigation, bidirectional sync with the page slider and Next/Previous buttons, plus left/center/right tap zones.
+- **Viewport Transforms & Controls (`ReaderScaleType`):**
+  - Pinch-to-zoom (`1f..4f`), pan clamping while zoomed, double-tap zoom toggle (`1f` <-> `2.25f`) with a floating `reader_reset_zoom_button`, `Fit screen` / `Fit width` scaling (`ReaderScaleType`), and immersive fullscreen mode via `WindowCompat.getInsetsController`.
+- **Chapter Switching & Resilience:**
+  - `ReaderViewModel` resolves sorted `previousChapterId` and `nextChapterId`, coalesces `recordPageProgress(mangaId, chapterId, currentPage, totalPages, scrollOffset)`, and promotes `ReadingStatus.PLAN_TO_READ` to `ReadingStatus.READING`.
+  - `ReaderPageSheet` renders via Coil `SubcomposeAsyncImage` with bounded `(1080, 1600)` `Precision.INEXACT` adjacent-page preloading, per-page loading spinner, and inline error + retry button (`reader_page_error_$pageNumber`, `reader_page_retry_$pageNumber`).
+
+---
+
+## 5. Dependency Injection & Navigation
 
 - `DefaultAppContainer` lazily initializes `MangaFlowDatabase`, all 6 Room repositories, `ThumbnailGenerator`, `SafLocalImportRepository`, and `LocalChapterPageLoader` onto `DispatcherProvider.io`.
-- `AppViewModelProvider.Factory` injects repository interfaces into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)`.
+- `AppViewModelProvider.Factory` injects repository interfaces into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)` (supporting `replaceCurrent = true` for clean in-reader chapter switching).

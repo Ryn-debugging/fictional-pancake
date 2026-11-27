@@ -2,6 +2,19 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [0.5.0-phase5] — 2026-11-27
+
+### Added
+- **ZIP Archive Support & Restart Persistence (`FileFormatValidator`, `ComicInfoMetadataParser`, `SafLocalImportRepository`, `LibraryScreen`):** Added full `.zip` manga archive import alongside `.cbz` (tagging imported archives `"ZIP"` vs `"CBZ"`, accepting `.zip` inside `OpenMultipleDocuments` and `OpenDocumentTree` folder trees, and stripping `.zip` in filename inference), plus file-backed Room restart persistence tests in `LocalImportIntegrationTest`.
+- **Reader Engine Viewport & Gesture Controls (`ReaderScreen`, `ReaderScaleType`):**
+  - Restored exact `LazyColumn` vertical scroll position (`firstVisibleItemIndex` + `firstVisibleItemScrollOffset`) and persisted ongoing scroll offsets to Room.
+  - Upgraded `HORIZONTAL_PAGER` and `DOUBLE_PAGE` modes to Jetpack Compose `HorizontalPager` with RTL (`reverseLayout`) / LTR direction toggling, bidirectional slider/button sync, and left/center/right tap zones.
+  - Added pinch-to-zoom (`1f..4f`), pan clamping, double-tap zoom (`1f` <-> `2.25f`) with `reader_reset_zoom_button`, `Fit screen` / `Fit width` (`ReaderScaleType`) scaling toggle, and fullscreen immersive mode using `WindowCompat.getInsetsController`.
+- **Chapter Navigation, Image Resilience & Coil Pipeline (`ReaderViewModel`, `MangaFlowNavHost`, `CbzPageFetcher`):**
+  - Added `previousChapterId` / `nextChapterId` resolution and HUD `Prev Ch` / `Next Ch` buttons with `replaceCurrent = true` back-stack transitions, plus automatic `PLAN_TO_READ` -> `READING` status promotion when reading begins.
+  - Registered `DirectPageUriMapper` in `MangaFlowApplication`, added bounded `(1080, 1600)` `Precision.INEXACT` adjacent-page preloading, and switched `ReaderPageSheet` to `SubcomposeAsyncImage` with inline loading, error state (`reader_page_error_$pageNumber`), and manual retry (`reader_page_retry_$pageNumber`).
+- **Phase 5 Test Suite:** Extended `LocalImportIntegrationTest` (`6/6`) and added `Phase5ReaderEngineTest` + `Phase5ReaderErrorStateTest` (`4/4`) (`42/42` total tests passing, `0` lint issues).
+
 ## [0.4.0-phase4] — 2026-11-27
 
 ### Added

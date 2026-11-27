@@ -211,7 +211,7 @@ fun MangaFlowNavHost(
                     detailVm.observeDetail(route.mangaId)
                 }
                 val observed by flow.collectAsStateWithLifecycle(
-                    initialValue = UiLoadState.Loading
+                    initialValue = null
                 )
                 observed
             } else {
@@ -248,7 +248,7 @@ fun MangaFlowNavHost(
                     readerVm.observeSession(route.mangaId, route.chapterId)
                 }
                 val observed by flow.collectAsStateWithLifecycle(
-                    initialValue = UiLoadState.Loading
+                    initialValue = null
                 )
                 observed
             } else {
@@ -261,16 +261,24 @@ fun MangaFlowNavHost(
                 readerPreferences = readerPreferences,
                 loadState = dbReaderState,
                 onPageChanged = if (readerVm != null && dbReaderState is UiLoadState.Success) {
-                    { page, total ->
+                    { page, total, scrollOffset ->
                         readerVm.recordPageProgress(
                             mangaId = route.mangaId,
                             chapterId = route.chapterId,
                             currentPage = page,
-                            totalPages = total
+                            totalPages = total,
+                            scrollOffset = scrollOffset
                         )
                     }
                 } else {
                     null
+                },
+                onNavigateToChapter = { targetChapterId ->
+                    appState.navigateToReader(
+                        mangaId = route.mangaId,
+                        chapterId = targetChapterId,
+                        replaceCurrent = true
+                    )
                 },
                 onNavigateBack = appState::navigateBack
             )

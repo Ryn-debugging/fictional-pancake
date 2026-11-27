@@ -78,3 +78,31 @@ Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace`:
   - `Phase4EndToEndUiTest` (`1 / 1` passed): Full Robolectric + Compose UI flow importing a local `.cbz`, verifying display in `LibraryScreen` and import dialog controls, opening `MangaDetailScreen`, rendering pages in `ReaderScreen`, advancing to page 2, and confirming reading progress saved in Room.
   - Phase 1, Phase 2 & Phase 3 Regression Suites (`28 / 28` passed): `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phase 5 — Reader Engine & Phase 4 ZIP Completion (2026-11-27)
+
+### Implementation Details
+1. **`.zip` Archive Support & Restart Persistence Completion:**
+   - Updated `FileFormatValidator` (`isArchiveName`, `classifyByExtension`, `mimeTypeForFilename`), `ComicInfoMetadataParser`, `CbzArchiveInspector`, `SafLocalImportRepository`, and `LibraryScreen` so `.zip` archives import identically to `.cbz` across document pickers and folder trees with `"ZIP"` `formatLabel`.
+   - Extended `FileFormatAndMetadataUnitTest` and `LocalImportIntegrationTest` to verify `.zip` import + `CbzPageFetcher` streaming and full file-backed Room restart survival (`close()` -> fresh `MangaFlowDatabase` + `DefaultAppContainer`).
+2. **Reader Session State, Chapter Navigation & Auto-Status Promotion (`versionName = "0.5.0"`, `versionCode = 5`):**
+   - Added `ReaderScaleType` (`FIT_SCREEN`, `FIT_WIDTH`) to `ReaderPreferences` and extended `ReaderSessionModel` (`initialScrollOffset`, `previousChapterId`, `nextChapterId`, `chapterNumberLabel`).
+   - Updated `ReaderViewModel` to resolve sorted adjacent chapter IDs, expose `toggleScaleType()`, persist `scrollOffset` with `recordPageProgress`, and auto-promote `ReadingStatus.PLAN_TO_READ` to `ReadingStatus.READING`.
+   - Added `replaceCurrent: Boolean = false` on `MangaFlowAppState.navigateToReader` and wired `scrollOffset` + `onNavigateToChapter` inside `MangaFlowNavHost`.
+3. **Reader Engine Viewport, Gestures, Scaling & Resilience (`ReaderScreen`, `CbzPageFetcher`, `MangaFlowApplication`):**
+   - Enhanced `VERTICAL_SCROLL` `LazyColumn` to restore `initialFirstVisibleItemScrollOffset` and emit live `firstVisibleItemScrollOffset` updates back to Room.
+   - Replaced static single/spread containers with `HorizontalPager` supporting RTL (`reverseLayout`) / LTR direction toggling, bidirectional slider & button sync, and left/center/right tap zones.
+   - Implemented pinch-to-zoom (`1f..4f`), pan clamping, double-tap zoom (`1f` <-> `2.25f`) with a floating `reader_reset_zoom_button`, `Fit screen` / `Fit width` toggle (`reader_scale_toggle_button`), immersive fullscreen mode (`reader_fullscreen_button` via `WindowCompat.getInsetsController`), and `Prev Ch` / `Next Ch` controls.
+   - Registered `DirectPageUriMapper` alongside `CbzPageFetcher.Factory`, added bounded `(1080, 1600)` `Precision.INEXACT` adjacent-page preloading, and updated `ReaderPageSheet` to use `SubcomposeAsyncImage` with loading indicator, error card (`reader_page_error_$pageNumber`), and retry button (`reader_page_retry_$pageNumber`).
+
+### Build, Test & Lint Verification Results
+Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --console=plain`:
+- **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL` (`app/build/outputs/apk/debug/app-debug.apk`, `17.8 MB` / `18,625,265` bytes, `versionCode = 5`, `versionName = "0.5.0"`).
+- **Unit, Integration, Room SQLite & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **42 / 42 passed** (`0` failures, `0` errors, `0` skipped):
+  - `LocalImportIntegrationTest` (`6 / 6` passed): Added valid `.zip` archive import + `CbzPageFetcher` streaming test and file-backed Room restart persistence test alongside all Phase 4 import tests.
+  - `Phase5ReaderEngineTest` (`3 / 3` passed): Verified vertical scroll & `HorizontalPager` navigation, RTL/LTR direction toggle, `Fit screen` / `Fit width` scale toggle, double-tap zoom + reset, fullscreen HUD toggle, exact `currentPage` & `scrollOffset` resume after simulated restart, and `Prev Ch` / `Next Ch` chapter switching.
+  - `Phase5ReaderErrorStateTest` (`1 / 1` passed): Verified missing-image URI error card (`reader_page_error_1`) and retry button (`reader_page_retry_1`) render safely without crashing.
+  - Phase 1–4 Regression Suites (`32 / 32` passed): `FileFormatAndMetadataUnitTest` (`3/3`), `Phase4EndToEndUiTest` (`1/1`), `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
+- **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).

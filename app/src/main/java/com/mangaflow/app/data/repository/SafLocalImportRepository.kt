@@ -124,7 +124,7 @@ class SafLocalImportRepository(
 
                     null -> {
                         skippedCount++
-                        warnings += "${node.name}: Unsupported file format (supported: CBZ, JPG, PNG, WEBP)"
+                        warnings += "${node.name}: Unsupported file format (supported: CBZ, ZIP, JPG, PNG, WEBP)"
                     }
                 }
             }
@@ -194,7 +194,7 @@ class SafLocalImportRepository(
 
             if (importedChapterCount == 0) {
                 val primaryReason = warnings.firstOrNull()
-                    ?: "No valid CBZ or supported image files could be imported"
+                    ?: "No valid CBZ, ZIP, or supported image files could be imported"
                 AppResult.Error(primaryReason)
             } else {
                 AppResult.Success(
@@ -245,7 +245,7 @@ class SafLocalImportRepository(
                 if (FileFormatValidator.isSystemJunkEntry(child.name)) continue
                 when {
                     child.isDirectory -> childDirectories += child
-                    child.isFile && FileFormatValidator.isCbzName(child.name) -> childCbzNodes += child
+                    child.isFile && FileFormatValidator.isArchiveName(child.name) -> childCbzNodes += child
                     child.isFile && FileFormatValidator.isSupportedImageName(child.name) -> {
                         val header = runCatching {
                             child.openInputStream()?.use(FileFormatValidator::sniffBinaryHeader)
@@ -388,7 +388,7 @@ class SafLocalImportRepository(
 
             if (pendingChapters.isEmpty()) {
                 val msg = warnings.firstOrNull()
-                    ?: "Folder '${rootDir.name}' contains no valid CBZ archives or JPG, PNG, WEBP images"
+                    ?: "Folder '${rootDir.name}' contains no valid CBZ/ZIP archives or JPG, PNG, WEBP images"
                 return@withContext AppResult.Error(msg)
             }
 
@@ -448,6 +448,11 @@ class SafLocalImportRepository(
 
         val info = inspection.comicInfo
         val inferred = ComicInfoMetadataParser.inferFromDisplayName(node.name)
+        val archiveFormatLabel = if (FileFormatValidator.extensionOf(node.name) == "zip") {
+            "ZIP"
+        } else {
+            "CBZ"
+        }
 
         val hasExplicitSeriesGrouping = !info?.series.isNullOrBlank() || inferred.chapterNumber != null
         val seriesTitle = info?.series?.takeIf { it.isNotBlank() } ?: inferred.seriesTitle
@@ -455,7 +460,7 @@ class SafLocalImportRepository(
         val chapterNumber = info?.number ?: inferred.chapterNumber ?: 1.0
         val author = info?.writer?.takeIf { it.isNotBlank() } ?: inferred.author
         val summary = info?.summary?.takeIf { it.isNotBlank() }
-            ?: "Imported local CBZ archive (${inspection.pageCount} pages)."
+            ?: "Imported local $archiveFormatLabel archive (${inspection.pageCount} pages)."
 
         val sourceMangaKey = if (hasExplicitSeriesGrouping) {
             "local-series:${seriesTitle.trim().lowercase(Locale.ROOT)}"
@@ -489,7 +494,7 @@ class SafLocalImportRepository(
                 },
                 coverUri = coverUri,
                 publicUri = node.uri.toString(),
-                formatLabel = "CBZ",
+                formatLabel = archiveFormatLabel,
                 coverPaletteIndex = paletteForTitle(seriesTitle),
                 inLibrary = true,
                 readingStatus = existingManga?.status ?: ReadingStatus.PLAN_TO_READ,
