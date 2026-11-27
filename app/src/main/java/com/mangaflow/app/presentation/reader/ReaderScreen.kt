@@ -93,6 +93,7 @@ fun ReaderScreen(
     modifier: Modifier = Modifier,
     readerPreferences: ReaderPreferences = ReaderPreferences(),
     loadState: UiLoadState<ReaderSessionModel>? = null,
+    onPageChanged: ((currentPage: Int, totalPages: Int) -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
     val resolvedState = loadState ?: UiLoadState.Success(defaultSession(mangaId, chapterId))
@@ -169,6 +170,7 @@ fun ReaderScreen(
                         }
                     },
                     onSelectBackground = { background = it },
+                    onPageChanged = onPageChanged,
                     onNavigateBack = onNavigateBack
                 )
             }
@@ -189,6 +191,7 @@ private fun ReaderInteractiveViewport(
     onSelectMode: (ReaderMode) -> Unit,
     onToggleDirection: () -> Unit,
     onSelectBackground: (ReaderBackground) -> Unit,
+    onPageChanged: ((currentPage: Int, totalPages: Int) -> Unit)?,
     onNavigateBack: () -> Unit
 ) {
     val totalPages = session.totalPages.coerceAtLeast(1)
@@ -208,6 +211,10 @@ private fun ReaderInteractiveViewport(
         if (readerMode == ReaderMode.VERTICAL_SCROLL) {
             currentPage = visibleScrollPage
         }
+    }
+
+    LaunchedEffect(currentPage, totalPages) {
+        onPageChanged?.invoke(currentPage, totalPages)
     }
 
     fun jumpToPage(targetPage: Int) {

@@ -1,28 +1,42 @@
 package com.mangaflow.app.presentation.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.mangaflow.app.MangaFlowApplication
 import com.mangaflow.app.core.common.UiLoadState
+import com.mangaflow.app.core.di.AppViewModelProvider
 import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
 import com.mangaflow.app.domain.model.ReaderPreferences
 import com.mangaflow.app.domain.model.ReadingDirection
 import com.mangaflow.app.domain.model.ThemeMode
 import com.mangaflow.app.presentation.detail.MangaDetailScreen
+import com.mangaflow.app.presentation.detail.MangaDetailViewModel
 import com.mangaflow.app.presentation.history.HistoryScreen
+import com.mangaflow.app.presentation.history.HistoryViewModel
 import com.mangaflow.app.presentation.home.HomeDashboardData
 import com.mangaflow.app.presentation.home.HomeScreen
+import com.mangaflow.app.presentation.home.HomeViewModel
 import com.mangaflow.app.presentation.library.LibraryScreen
+import com.mangaflow.app.presentation.library.LibraryViewModel
 import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
 import com.mangaflow.app.presentation.reader.ReaderScreen
+import com.mangaflow.app.presentation.reader.ReaderViewModel
 import com.mangaflow.app.presentation.search.SearchScreen
+import com.mangaflow.app.presentation.search.SearchViewModel
 import com.mangaflow.app.presentation.settings.SettingsScreen
 
 /**
- * Central Compose [NavHost] wiring all type-safe [MangaFlowRoute] destinations.
+ * Central Compose [NavHost] wiring all type-safe [MangaFlowRoute] destinations
+ * to reactive Room-backed ViewModels when running inside [MangaFlowApplication].
  */
 @Composable
 fun MangaFlowNavHost(
@@ -37,27 +51,17 @@ fun MangaFlowNavHost(
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {}
 ) {
-    val homeData = if (isPreviewShowcaseEnabled) {
+    val hasAppContainer = LocalContext.current.applicationContext is MangaFlowApplication
+
+    val previewHomeData = remember {
         HomeDashboardData(
             stats = MangaFlowPreviewData.sampleStats,
             continueReading = MangaFlowPreviewData.sampleMangaList.firstOrNull(),
             recentlyRead = MangaFlowPreviewData.sampleMangaList.take(4),
-            recentlyAdded = MangaFlowPreviewData.sampleMangaList.sortedByDescending { it.addedOrder }.take(3)
+            recentlyAdded = MangaFlowPreviewData.sampleMangaList
+                .sortedByDescending { it.addedOrder }
+                .take(3)
         )
-    } else {
-        HomeDashboardData()
-    }
-
-    val libraryCatalog = if (isPreviewShowcaseEnabled) {
-        MangaFlowPreviewData.sampleMangaList
-    } else {
-        emptyList()
-    }
-
-    val historyFeed = if (isPreviewShowcaseEnabled) {
-        MangaFlowPreviewData.sampleHistory
-    } else {
-        emptyList()
     }
 
     NavHost(
@@ -66,8 +70,24 @@ fun MangaFlowNavHost(
         modifier = modifier
     ) {
         composable<HomeRoute> {
+            val dbLoadState = if (hasAppContainer) {
+                val vm: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                val state by vm.uiState.collectAsStateWithLifecycle()
+                state
+            } else {
+                UiLoadState.Success(HomeDashboardData())
+            }
+
+            val effectiveState = if (isPreviewShowcaseEnabled &&
+                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty == true
+            ) {
+                UiLoadState.Success(previewHomeData)
+            } else {
+                dbLoadState
+            }
+
             HomeScreen(
-                loadState = UiLoadState.Success(homeData),
+                loadState = effectiveState,
                 isPreviewShowcase = isPreviewShowcaseEnabled,
                 onOpenLibrary = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.LIBRARY)
@@ -79,8 +99,24 @@ fun MangaFlowNavHost(
         }
 
         composable<LibraryRoute> {
+            val dbLoadState = if (hasAppContainer) {
+                val vm: LibraryViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                val state by vm.libraryState.collectAsStateWithLifecycle()
+                state
+            } else {
+                UiLoadState.Success(emptyList())
+            }
+
+            val effectiveState = if (isPreviewShowcaseEnabled &&
+                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
+            ) {
+                UiLoadState.Success(MangaFlowPreviewData.sampleMangaList)
+            } else {
+                dbLoadState
+            }
+
             LibraryScreen(
-                loadState = UiLoadState.Success(libraryCatalog),
+                loadState = effectiveState,
                 onOpenSearch = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
                 },
@@ -89,8 +125,24 @@ fun MangaFlowNavHost(
         }
 
         composable<SearchRoute> {
+            val dbLoadState = if (hasAppContainer) {
+                val vm: SearchViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                val state by vm.catalogState.collectAsStateWithLifecycle()
+                state
+            } else {
+                UiLoadState.Success(emptyList())
+            }
+
+            val effectiveState = if (isPreviewShowcaseEnabled &&
+                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
+            ) {
+                UiLoadState.Success(MangaFlowPreviewData.sampleMangaList)
+            } else {
+                dbLoadState
+            }
+
             SearchScreen(
-                loadState = UiLoadState.Success(libraryCatalog),
+                loadState = effectiveState,
                 onOpenMangaDetail = appState::navigateToMangaDetail
             )
         }
@@ -109,8 +161,24 @@ fun MangaFlowNavHost(
         }
 
         composable<HistoryRoute> {
+            val dbLoadState = if (hasAppContainer) {
+                val vm: HistoryViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                val state by vm.historyState.collectAsStateWithLifecycle()
+                state
+            } else {
+                UiLoadState.Success(emptyList())
+            }
+
+            val effectiveState = if (isPreviewShowcaseEnabled &&
+                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
+            ) {
+                UiLoadState.Success(MangaFlowPreviewData.sampleHistory)
+            } else {
+                dbLoadState
+            }
+
             HistoryScreen(
-                loadState = UiLoadState.Success(historyFeed),
+                loadState = effectiveState,
                 onNavigateBack = appState::navigateBack,
                 onOpenMangaDetail = appState::navigateToMangaDetail,
                 onResumeChapter = appState::navigateToReader
@@ -119,8 +187,34 @@ fun MangaFlowNavHost(
 
         composable<MangaDetailRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<MangaDetailRoute>()
+            val detailVm = if (hasAppContainer) {
+                viewModel<MangaDetailViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val dbDetailState = if (detailVm != null) {
+                val flow = remember(detailVm, route.mangaId) {
+                    detailVm.observeDetail(route.mangaId)
+                }
+                val observed by flow.collectAsStateWithLifecycle(initialValue = null)
+                observed
+            } else {
+                null
+            }
+
             MangaDetailScreen(
                 mangaId = route.mangaId,
+                loadState = dbDetailState,
+                onToggleFavorite = if (detailVm != null && dbDetailState != null) {
+                    { fav -> detailVm.setFavorite(route.mangaId, fav) }
+                } else {
+                    null
+                },
+                onSelectReadingStatus = if (detailVm != null && dbDetailState != null) {
+                    { status -> detailVm.updateReadingStatus(route.mangaId, status) }
+                } else {
+                    null
+                },
                 onNavigateBack = appState::navigateBack,
                 onOpenChapter = appState::navigateToReader
             )
@@ -128,10 +222,38 @@ fun MangaFlowNavHost(
 
         composable<ReaderRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<ReaderRoute>()
+            val readerVm = if (hasAppContainer) {
+                viewModel<ReaderViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val dbReaderState = if (readerVm != null) {
+                val flow = remember(readerVm, route.mangaId, route.chapterId) {
+                    readerVm.observeSession(route.mangaId, route.chapterId)
+                }
+                val observed by flow.collectAsStateWithLifecycle(initialValue = null)
+                observed
+            } else {
+                null
+            }
+
             ReaderScreen(
                 mangaId = route.mangaId,
                 chapterId = route.chapterId,
                 readerPreferences = readerPreferences,
+                loadState = dbReaderState,
+                onPageChanged = if (readerVm != null && dbReaderState != null) {
+                    { page, total ->
+                        readerVm.recordPageProgress(
+                            mangaId = route.mangaId,
+                            chapterId = route.chapterId,
+                            currentPage = page,
+                            totalPages = total
+                        )
+                    }
+                } else {
+                    null
+                },
                 onNavigateBack = appState::navigateBack
             )
         }

@@ -6,6 +6,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.mangaflow.app.MangaFlowApplication
 import com.mangaflow.app.presentation.MainViewModel
+import com.mangaflow.app.presentation.detail.MangaDetailViewModel
+import com.mangaflow.app.presentation.history.HistoryViewModel
+import com.mangaflow.app.presentation.home.HomeViewModel
+import com.mangaflow.app.presentation.library.LibraryViewModel
+import com.mangaflow.app.presentation.reader.ReaderViewModel
+import com.mangaflow.app.presentation.search.SearchViewModel
 
 /**
  * Centralized AndroidX [ViewModelProvider.Factory] wiring constructor dependencies
@@ -14,8 +20,55 @@ import com.mangaflow.app.presentation.MainViewModel
 object AppViewModelProvider {
     val Factory: ViewModelProvider.Factory = viewModelFactory {
         initializer {
+            val container = mangaFlowApplication().container
             MainViewModel(
-                themePreferencesRepository = mangaFlowApplication().container.themePreferencesRepository
+                themePreferencesRepository = container.themePreferencesRepository
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            HomeViewModel(
+                mangaRepository = container.mangaRepository
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            LibraryViewModel(
+                mangaRepository = container.mangaRepository,
+                categoryRepository = container.categoryRepository
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            SearchViewModel(
+                mangaRepository = container.mangaRepository
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            HistoryViewModel(
+                readingProgressRepository = container.readingProgressRepository
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            MangaDetailViewModel(
+                mangaRepository = container.mangaRepository,
+                chapterRepository = container.chapterRepository
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            ReaderViewModel(
+                mangaRepository = container.mangaRepository,
+                chapterRepository = container.chapterRepository,
+                readingProgressRepository = container.readingProgressRepository
             )
         }
     }

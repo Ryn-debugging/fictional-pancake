@@ -79,6 +79,8 @@ fun MangaDetailScreen(
     onOpenChapter: (mangaId: Long, chapterId: Long) -> Unit,
     modifier: Modifier = Modifier,
     loadState: UiLoadState<MangaDetailUiModel>? = null,
+    onToggleFavorite: ((Boolean) -> Unit)? = null,
+    onSelectReadingStatus: ((ReadingStatus) -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
     val resolvedLoadState = loadState ?: UiLoadState.Success(defaultDetailForId(mangaId))
@@ -111,9 +113,17 @@ fun MangaDetailScreen(
                 },
                 actions = {
                     if (resolvedLoadState is UiLoadState.Success) {
-                        val fav = isFavoriteOverride ?: resolvedLoadState.data.manga.isFavorite
+                        val fav = if (onToggleFavorite != null) {
+                            resolvedLoadState.data.manga.isFavorite
+                        } else {
+                            isFavoriteOverride ?: resolvedLoadState.data.manga.isFavorite
+                        }
                         IconButton(
-                            onClick = { isFavoriteOverride = !fav },
+                            onClick = {
+                                val nextFav = !fav
+                                isFavoriteOverride = nextFav
+                                onToggleFavorite?.invoke(nextFav)
+                            },
                             modifier = Modifier.testTag("detail_favorite_button")
                         ) {
                             Icon(
@@ -178,7 +188,11 @@ fun MangaDetailScreen(
 
                 is UiLoadState.Success -> {
                     val detail = state.data
-                    val activeStatus = statusOverride ?: detail.manga.status
+                    val activeStatus = if (onSelectReadingStatus != null) {
+                        detail.manga.status
+                    } else {
+                        statusOverride ?: detail.manga.status
+                    }
                     val firstChapterId = detail.chapters.firstOrNull()?.id ?: 1L
 
                     LazyColumn(
@@ -262,7 +276,10 @@ fun MangaDetailScreen(
                                     items(ReadingStatus.entries) { status ->
                                         FilterChip(
                                             selected = activeStatus == status,
-                                            onClick = { statusOverride = status },
+                                            onClick = {
+                                                statusOverride = status
+                                                onSelectReadingStatus?.invoke(status)
+                                            },
                                             label = { Text(text = status.displayName) },
                                             modifier = Modifier.testTag(
                                                 "detail_status_chip_${status.name.lowercase()}"

@@ -4,34 +4,37 @@
 
 MangaFlow enforces a clean, unidirectional **MVVM + Repository** architecture divided into four package layers under `com.mangaflow.app`:
 
-1. **`presentation/`** — Jetpack Compose screens, navigation graph (`MangaFlowNavHost`), UI state holders (`MangaFlowAppState`), and lifecycle-aware `ViewModel`s exposing immutable `StateFlow` state.
-2. **`domain/`** — Pure Kotlin domain models (`ThemeMode`, future `Manga`, `Chapter`, `ReadingProgress`, `Category`), repository interfaces (`ThemePreferencesRepository`), and business use cases. Free of Android framework UI or database dependencies.
-3. **`data/`** — Concrete offline-first repository implementations (Phase 1 `InMemoryThemePreferencesRepository`; expanding in Phases 3–7 with Room SQLite DAOs, Jetpack DataStore, SAF CBZ/folder importers, Coil page streaming, and JSON backup/restore).
+1. **`presentation/`** — Stateless Jetpack Compose screens, type-safe navigation (`MangaFlowNavHost`, `MangaFlowAppState`), and constructor-injected `ViewModel`s (`MainViewModel`, `HomeViewModel`, `LibraryViewModel`, `SearchViewModel`, `HistoryViewModel`, `MangaDetailViewModel`, `ReaderViewModel`) exposing immutable `StateFlow` state.
+2. **`domain/`** — Pure Kotlin domain models (`MangaSource`, `MangaItem`, `ChapterItem`, `ReadingHistoryItem`, `Category`, `DownloadItem`, `ReadingProgressRecord`, `CollectionStats`) and repository interfaces (`MangaSourceRepository`, `MangaRepository`, `ChapterRepository`, `ReadingProgressRepository`, `CategoryRepository`, `DownloadRepository`, `ThemePreferencesRepository`). Completely free of Room or Android UI annotations.
+3. **`data/`** — Concrete offline-first Room `2.6.1` database (`MangaFlowDatabase`), 7 entities, SQL aggregate projections (`DatabaseProjections.kt`), 6 DAOs, explicit non-destructive `DatabaseMigrations`, pure Entity-to-Domain/UI mappers (`DatabaseMappers.kt`), and Room-backed repository implementations.
 4. **`core/`** — Cross-cutting infrastructure:
-   - `core/common/`: `DispatcherProvider`, `AppResult` error wrapper.
+   - `core/common/`: `DispatcherProvider`, `AppResult`, `UiLoadState`.
    - `core/di/`: Constructor-based `AppContainer`, `DefaultAppContainer`, and `AppViewModelProvider`.
-   - `core/designsystem/`: Material 3 `MangaFlowTheme` (`Color.kt`, `Type.kt`, `Shape.kt`, `Theme.kt`) and shared UI components (`FoundationDestinationScaffold`).
+   - `core/designsystem/`: Material 3 `MangaFlowTheme` and reusable components (`MangaGridCard`, `MangaListRowCard`, `ContinueReadingHeroCard`, `ReadingProgressBar`, `LoadingStateView`, `EmptyStateView`, `ErrorStateView`).
 
 ---
 
-## 2. Dependency Injection Rules
+## 2. Multi-Source Room Database Schema (`MangaFlowDatabase` v2)
 
-- Dependencies are wired explicitly through constructor parameters via `AppContainer` (instantiated in `MangaFlowApplication`).
-- `ViewModel` instances are constructed via AndroidX `viewModelFactory` initializers inside `AppViewModelProvider.Factory`.
-- Tests inject fake or in-memory repositories directly into constructors or override `MangaFlowApplication.container` without code-generation overhead.
+Exported schema JSON files are version-controlled under `app/schemas/com.mangaflow.app.data.local.database.MangaFlowDatabase/`.
+
+| Table | Entity | Primary Key | Key Constraints & Foreign Keys |
+| :--- | :--- | :--- | :--- |
+| `manga_sources` | `MangaSourceEntity` | `source_id` (`TEXT`) | Pre-seeded with `'LOCAL'` via `RoomDatabase.Callback`; supports future authorized remote sources (`is_enabled`, `kind`, `language_code`). |
+| `manga` | `MangaEntity` | `id` (`INTEGER` auto) | **`UNIQUE(source_id, source_manga_key)`** ensures source-scoped uniqueness without cross-source collisions; FK `source_id -> manga_sources(source_id)` `ON DELETE RESTRICT`. |
+| `chapters` | `ChapterEntity` | `id` (`INTEGER` auto) | **`UNIQUE(manga_id, source_chapter_key)`**; supports fractional `chapter_number` (`REAL`); FK `manga_id -> manga(id)` `ON DELETE CASCADE`. |
+| `reading_progress` | `ReadingProgressEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; tracks `current_page`, `total_pages`, `scroll_offset`, `is_completed`, `last_read_at`; FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
+| `categories` | `CategoryEntity` | `id` (`INTEGER` auto) | **`UNIQUE(name)`**; ordered by `sort_order`. |
+| `manga_categories` | `MangaCategoryCrossRef` | `(manga_id, category_id)` | Many-to-many junction with FKs to `manga` and `categories` `ON DELETE CASCADE`. |
+| `downloads` | `DownloadEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; foundational offline download queue (`QUEUED`, `DOWNLOADING`, `PAUSED`, `COMPLETED`, `FAILED`, `CANCELED`) with FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
+
+### Safe Non-Destructive Upserts & Migrations
+- DAOs perform transactional lookup-then-insert/update by composite source key (`upsertBySourceKey`) rather than `OnConflictStrategy.REPLACE` so existing surrogate IDs and child `reading_progress` / `chapters` rows are never accidentally wiped by `ON DELETE CASCADE`.
+- `MangaFlowDatabase` registers explicit migrations (`DatabaseMigrations.MIGRATION_1_2`) and **never** enables `fallbackToDestructiveMigration()`.
 
 ---
 
-## 3. Navigation Graph
+## 3. Dependency Injection & Navigation
 
-All routes are `@Serializable` types defined in `MangaFlowRoute.kt`:
-
-- **Primary Bottom-Bar Destinations (`TopLevelDestination`):**
-  - `HomeRoute`
-  - `LibraryRoute`
-  - `SearchRoute`
-  - `SettingsRoute`
-- **Full-Screen Secondary Destinations (Bottom Bar Hidden):**
-  - `HistoryRoute`
-  - `MangaDetailRoute(mangaId: Long)`
-  - `ReaderRoute(mangaId: Long, chapterId: Long)`
+- `DefaultAppContainer` lazily initializes `MangaFlowDatabase` and wires all 6 Room repositories onto `DispatcherProvider.io`.
+- `AppViewModelProvider.Factory` injects repository interfaces into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)`.

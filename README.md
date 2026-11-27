@@ -1,6 +1,6 @@
 # MangaFlow
 
-**MangaFlow** is a native, offline-first Android manga and comic reader built with **Kotlin**, **Jetpack Compose**, and **Material 3**. It is designed for organizing and reading legally obtained personal comic collections (`.cbz` archives and local image folders) with automatic progress tracking and zero mandatory accounts.
+**MangaFlow** is a native, offline-first, multi-source-ready Android manga and comic reader built with **Kotlin**, **Jetpack Compose**, **Material 3**, and **Room**. Inspired by Kotatsu's unified library design while maintaining its own clean architecture and UI, it supports local `.cbz` archives and image folders alongside future authorized online catalogs.
 
 ---
 
@@ -8,19 +8,21 @@
 
 - **Phase 0 — Environment Inspection:** Completed
 - **Phase 1 — Project Foundation:** Completed
-- **Phase 2 — UI Foundation:** Completed (Reusable Material 3 component library, responsive Home/Library/Search/History/Detail/Reader/Settings UI, Loading/Empty/Error states, 19/19 JVM & Robolectric Compose UI tests)
-- **Phase 3 — Database:** Planned (awaiting approval)
+- **Phase 2 — UI Foundation:** Completed
+- **Phase 3 — Database:** Completed (Multi-source Room `2.6.1` + KSP `2.0.21-1.0.28`, all 7 entities, DAOs, explicit migrations, repositories, ViewModel integration, `28/28` passing tests)
+- **Phase 4 — Local Import:** Planned (awaiting approval)
 
 ---
 
 ## Tech Stack & Requirements
 
-- **Language:** Kotlin `2.0.21` (JVM target `17`, compiled on JDK `21`)
+- **Language:** Kotlin `2.0.21` + KSP `2.0.21-1.0.28` (JVM target `17`, compiled on JDK `21`)
 - **Build System:** Gradle `8.8` + Android Gradle Plugin `8.5.2`
 - **Android SDK:** `minSdk = 26` (Android 8.0), `compileSdk = 35`, `targetSdk = 35` (Android 15)
 - **UI & Navigation:** Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4` (Kotlinx Serialization type-safe routes)
+- **Persistence:** Room `2.6.1` (`room-runtime`, `room-ktx`, `room-compiler`, exported schemas in `app/schemas/`, explicit `DatabaseMigrations` without destructive fallbacks)
 - **Dependency Injection:** Constructor-based DI via `AppContainer` and AndroidX `viewModelFactory`
-- **Testing:** JUnit 4, Kotlinx Coroutines Test, Robolectric `4.14.1`, Jetpack Compose UI Test (`ui-test-junit4`)
+- **Testing:** JUnit 4, Kotlinx Coroutines Test, Room Testing, Robolectric `4.14.1`, Jetpack Compose UI Test (`ui-test-junit4`)
 
 ---
 
@@ -32,7 +34,7 @@ Ensure `ANDROID_HOME` (or `local.properties` `sdk.dir`) points to an Android SDK
 # Build debug APK
 ./gradlew assembleDebug
 
-# Run JVM unit + Robolectric Compose UI tests
+# Run JVM unit, Room SQLite/migration, and Robolectric Compose UI tests
 ./gradlew testDebugUnitTest
 
 # Run Android Lint static analysis
@@ -48,10 +50,10 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Known Environment Limitations
 
-- In headless Linux environments without `/dev/kvm` hardware virtualization or connected `adb` devices, full Activity lifecycle, Compose UI rendering, and navigation flows are verified via **Robolectric 4.14.1 + Compose UI Test** under `./gradlew testDebugUnitTest`.
+- In headless Linux environments without `/dev/kvm` hardware virtualization or connected `adb` devices, full Activity lifecycle, Compose UI rendering, Room SQLite persistence, and schema migrations are verified via **Robolectric 4.14.1 + Compose UI Test** under `./gradlew testDebugUnitTest`.
 
 ---
 
 ## Content Source Policy
 
-MangaFlow works strictly with locally imported, legally obtained user content via the Android Storage Access Framework (SAF). It contains no unauthorized scraping, DRM circumvention, or access-control bypass mechanisms.
+MangaFlow works with locally imported, legally obtained user content via the Android Storage Access Framework (SAF), and its multi-source database layer is prepared strictly for future **authorized** online providers. It contains no unauthorized scraping, DRM circumvention, or access-control bypass mechanisms.
