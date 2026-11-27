@@ -126,7 +126,9 @@ fun ChapterWithProgressRow.toUiModel(): ChapterItem {
         title = chapter.title,
         currentPage = effectiveCurrent,
         totalPages = effectiveTotal,
-        releaseOrImportDate = formatTag
+        releaseOrImportDate = formatTag,
+        sourceUri = chapter.sourceUri,
+        sourceFormat = chapter.sourceFormat
     )
 }
 

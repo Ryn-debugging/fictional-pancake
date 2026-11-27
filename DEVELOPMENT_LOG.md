@@ -51,3 +51,30 @@ Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace`:
   - `Phase3ViewModelIntegrationTest` (`1 / 1` passed): Verified `DefaultAppContainer` + reactive ViewModel persistence flows (`Home`, `Library`, `Detail`, `Reader`, `History`).
   - Phase 1 & Phase 2 Regression Suites (`19 / 19` passed): `MainViewModelTest` (`3/3`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phase 4 — Local Import (2026-11-27)
+
+### Implementation Details
+1. **Android SAF & Image Dependencies (`versionName = "0.4.0"`, `versionCode = 4`):**
+   - Added `androidx.documentfile:documentfile:1.0.1` and `io.coil-kt:coil-compose:2.7.0`.
+   - Configured `MangaFlowApplication` as Coil `ImageLoaderFactory` with memory/disk budget limits and custom `CbzPageFetcher.Factory` for streaming individual `.cbz` zip entries directly into Compose without unpacking archives to disk.
+2. **Binary Validation, Natural Sorting & Metadata Parsing:**
+   - Implemented `NaturalOrderComparator` for alphanumeric ordering of chapters and pages (`page_1`, `page_2`, `page_10`).
+   - Implemented `FileFormatValidator` verifying extensions (`.cbz`, `.jpg`, `.jpeg`, `.png`, `.webp`), filtering OS junk files (`__MACOSX`, `.DS_Store`, `Thumbs.db`), and inspecting binary magic-byte signatures (`PK\x03\x04`, `FF D8 FF`, `89 50 4E 47`, `RIFF....WEBP`).
+   - Implemented `ComicInfoMetadataParser` (hardened XML parser for `ComicInfo.xml` + filename series/chapter inference) and `CbzArchiveInspector` (streaming `.cbz` entry inspector guarding against zip-slip, empty archives, and truncated/corrupted streams).
+   - Implemented `ThumbnailGenerator` using two-pass `BitmapFactory.Options` (`inJustDecodeBounds` + `inSampleSize`) to write cached WebP cover thumbnails into `filesDir/thumbnails/`.
+3. **SAF Import Repository & End-to-End UI Integration:**
+   - Implemented `SafDocumentScanner` (handling persistable SAF read permissions via `takePersistableUriPermission` alongside `DocumentFile` and `file://` nodes) and `SafLocalImportRepository` persisting imported `.cbz` files, standalone/batch images, flat image folders, and multi-chapter series folders into Room (`Manga`, `Chapter`, `Category` under `LOCAL` source).
+   - Implemented `LocalChapterPageLoader` and connected `LibraryViewModel`, `LibraryScreen` (Import FAB, SAF picker dialog for `OpenMultipleDocuments` & `OpenDocumentTree`, progress/summary/error banners), `MangaCoverArt`, `ReaderViewModel`, and `ReaderScreen` so imported manga display real cover thumbnails and render actual chapter pages with saved reading progress.
+
+### Build, Test & Lint Verification Results
+Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace`:
+- **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL` (`app/build/outputs/apk/debug/app-debug.apk`, `18 MB`, `versionCode = 4`, `versionName = "0.4.0"`).
+- **Unit, Integration, Room SQLite & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **36 / 36 passed** (`0` failures, `0` errors, `0` skipped):
+  - `FileFormatAndMetadataUnitTest` (`3 / 3` passed): Natural alphanumeric sorting, binary magic-byte sniffing vs disguised/empty/unsupported headers, and `ComicInfo.xml` + malformed XML fallback + filename inference.
+  - `LocalImportIntegrationTest` (`4 / 4` passed): Real `.cbz` import with `ComicInfo.xml` + WebP thumbnail + `CbzPageFetcher` streaming, multi-chapter `.jpg`/`.png`/`.webp` folder import, standalone `.jpg` import, and safe resilience against corrupted `.cbz`, empty `.cbz`, disguised `.png`, and unsupported `.pdf` files.
+  - `Phase4EndToEndUiTest` (`1 / 1` passed): Full Robolectric + Compose UI flow importing a local `.cbz`, verifying display in `LibraryScreen` and import dialog controls, opening `MangaDetailScreen`, rendering pages in `ReaderScreen`, advancing to page 2, and confirming reading progress saved in Room.
+  - Phase 1, Phase 2 & Phase 3 Regression Suites (`28 / 28` passed): `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
+- **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).

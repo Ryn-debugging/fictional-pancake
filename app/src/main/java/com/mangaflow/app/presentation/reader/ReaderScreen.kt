@@ -53,12 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.designsystem.component.ErrorStateView
@@ -66,6 +68,7 @@ import com.mangaflow.app.core.designsystem.component.LoadingStateView
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
 import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
+import com.mangaflow.app.domain.model.ReaderPageSource
 import com.mangaflow.app.domain.model.ReaderPreferences
 import com.mangaflow.app.domain.model.ReadingDirection
 import com.mangaflow.app.domain.model.ThemeMode
@@ -82,7 +85,8 @@ data class ReaderSessionModel(
     val mangaTitle: String,
     val chapterTitle: String,
     val totalPages: Int = 24,
-    val initialPage: Int = 1
+    val initialPage: Int = 1,
+    val pages: List<ReaderPageSource> = emptyList()
 )
 
 @Composable
@@ -195,7 +199,11 @@ private fun ReaderInteractiveViewport(
     onNavigateBack: () -> Unit
 ) {
     val totalPages = session.totalPages.coerceAtLeast(1)
-    var currentPage by rememberSaveable(session.mangaId, session.chapterId) {
+    var currentPage by rememberSaveable(
+        session.mangaId,
+        session.chapterId,
+        session.pages.isNotEmpty()
+    ) {
         mutableIntStateOf(session.initialPage.coerceIn(1, totalPages))
     }
     val verticalListState = rememberLazyListState(
@@ -203,7 +211,13 @@ private fun ReaderInteractiveViewport(
     )
     val coroutineScope = rememberCoroutineScope()
 
-    val visibleScrollPage by remember {
+    LaunchedEffect(totalPages) {
+        if (currentPage > totalPages) {
+            currentPage = session.initialPage.coerceIn(1, totalPages)
+        }
+    }
+
+    val visibleScrollPage by remember(totalPages) {
         derivedStateOf { (verticalListState.firstVisibleItemIndex + 1).coerceIn(1, totalPages) }
     }
 
@@ -251,7 +265,8 @@ private fun ReaderInteractiveViewport(
                         modeLabel = readerMode.displayName,
                         directionLabel = direction.shortLabel,
                         surfaceColor = sheetSurfaceColor,
-                        contentColor = sheetContentColor
+                        contentColor = sheetContentColor,
+                        pageSource = session.pages.getOrNull(index)
                     )
                 }
             }
@@ -264,7 +279,10 @@ private fun ReaderInteractiveViewport(
                         indication = null,
                         onClick = onToggleHud
                     )
-                    .padding(horizontal = 16.dp, vertical = 112.dp)
+                    .padding(
+                        horizontal = 16.dp,
+                        vertical = if (isHudVisible) 72.dp else 12.dp
+                    )
                     .testTag("reader_canvas_tap_area"),
                 contentAlignment = Alignment.Center
             ) {
@@ -292,6 +310,7 @@ private fun ReaderInteractiveViewport(
                             directionLabel = direction.shortLabel,
                             surfaceColor = sheetSurfaceColor,
                             contentColor = sheetContentColor,
+                            pageSource = session.pages.getOrNull(leftPage - 1),
                             modifier = Modifier.weight(1f)
                         )
                         ReaderPageSheet(
@@ -303,6 +322,7 @@ private fun ReaderInteractiveViewport(
                             directionLabel = direction.shortLabel,
                             surfaceColor = sheetSurfaceColor,
                             contentColor = sheetContentColor,
+                            pageSource = session.pages.getOrNull(rightPage - 1),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -315,7 +335,8 @@ private fun ReaderInteractiveViewport(
                         modeLabel = readerMode.displayName,
                         directionLabel = direction.shortLabel,
                         surfaceColor = sheetSurfaceColor,
-                        contentColor = sheetContentColor
+                        contentColor = sheetContentColor,
+                        pageSource = session.pages.getOrNull(currentPage - 1)
                     )
                 }
             }
@@ -528,7 +549,8 @@ private fun ReaderPageSheet(
     directionLabel: String,
     surfaceColor: Color,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pageSource: ReaderPageSource? = null
 ) {
     Card(
         modifier = modifier
@@ -538,48 +560,64 @@ private fun ReaderPageSheet(
         border = BorderStroke(1.dp, contentColor.copy(alpha = 0.14f)),
         colors = CardDefaults.cardColors(containerColor = surfaceColor)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+        if (pageSource != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("reader_rendered_page_$pageNumber"),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "$modeLabel • $directionLabel",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = contentColor.copy(alpha = 0.6f)
-                )
-                Text(
-                    text = "Ch. $chapterId",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = contentColor.copy(alpha = 0.6f)
+                AsyncImage(
+                    model = pageSource,
+                    contentDescription = "Page $pageNumber of $totalPages",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "$modeLabel • $directionLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = contentColor.copy(alpha = 0.6f)
+                    )
+                    Text(
+                        text = "Ch. $chapterId",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = contentColor.copy(alpha = 0.6f)
+                    )
+                }
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "PAGE $pageNumber",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = contentColor
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Streamed Page Viewport (#$mangaId:$chapterId)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor.copy(alpha = 0.68f)
+                    )
+                }
+
                 Text(
-                    text = "PAGE $pageNumber",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = contentColor
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Streamed Page Viewport (#$mangaId:$chapterId)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = contentColor.copy(alpha = 0.68f)
+                    text = "$pageNumber of $totalPages — Tap center to toggle reader controls",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = contentColor.copy(alpha = 0.55f)
                 )
             }
-
-            Text(
-                text = "$pageNumber of $totalPages — Tap center to toggle reader controls",
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor.copy(alpha = 0.55f)
-            )
         }
     }
 }

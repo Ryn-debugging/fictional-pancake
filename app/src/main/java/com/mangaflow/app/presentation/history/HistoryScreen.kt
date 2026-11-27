@@ -188,6 +188,7 @@ private fun HistoryEntryCard(
             MangaCoverArt(
                 title = entry.manga.title,
                 paletteIndex = entry.manga.coverPaletteIndex,
+                coverUri = entry.manga.coverUri,
                 formatLabel = entry.manga.formatLabel,
                 modifier = Modifier
                     .width(64.dp)

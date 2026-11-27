@@ -2,7 +2,9 @@ package com.mangaflow.app.presentation.reader
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.UiLoadState
+import com.mangaflow.app.data.reader.LocalChapterPageLoader
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
@@ -12,12 +14,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel resolving chapter reader sessions from Room and persisting reading progress.
+ * ViewModel resolving chapter reader sessions (including streaming local page descriptors)
+ * from Room and persisting reading progress.
  */
 class ReaderViewModel(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
-    private val readingProgressRepository: ReadingProgressRepository
+    private val readingProgressRepository: ReadingProgressRepository,
+    private val chapterPageLoader: LocalChapterPageLoader? = null
 ) : ViewModel() {
 
     fun observeSession(mangaId: Long, chapterId: Long): Flow<UiLoadState<ReaderSessionModel>?> =
@@ -28,18 +32,34 @@ class ReaderViewModel(
         ) { manga, chapters, progress ->
             val chapter = chapters.firstOrNull { it.id == chapterId }
             if (manga != null && chapter != null) {
-                val totalPages = chapter.totalPages.takeIf { it > 0 } ?: 1
-                val savedPage = progress?.currentPage?.takeIf { it > 0 } ?: 1
-                UiLoadState.Success(
-                    ReaderSessionModel(
-                        mangaId = manga.id,
-                        chapterId = chapter.id,
-                        mangaTitle = manga.title,
-                        chapterTitle = chapter.title,
-                        totalPages = totalPages,
-                        initialPage = savedPage.coerceIn(1, totalPages)
-                    )
-                ) as UiLoadState<ReaderSessionModel>
+                val pagesResult = if (chapterPageLoader != null && chapter.sourceUri.isNotBlank()) {
+                    chapterPageLoader.loadPages(chapter)
+                } else {
+                    AppResult.Success(emptyList())
+                }
+
+                when (pagesResult) {
+                    is AppResult.Error -> UiLoadState.Error(pagesResult.message)
+                    is AppResult.Success -> {
+                        val resolvedPages = pagesResult.data
+                        val totalPages = resolvedPages.size
+                            .takeIf { it > 0 }
+                            ?: chapter.totalPages.takeIf { it > 0 }
+                            ?: 1
+                        val savedPage = progress?.currentPage?.takeIf { it > 0 } ?: 1
+                        UiLoadState.Success(
+                            ReaderSessionModel(
+                                mangaId = manga.id,
+                                chapterId = chapter.id,
+                                mangaTitle = manga.title,
+                                chapterTitle = chapter.title,
+                                totalPages = totalPages,
+                                initialPage = savedPage.coerceIn(1, totalPages),
+                                pages = resolvedPages
+                            )
+                        ) as UiLoadState<ReaderSessionModel>
+                    }
+                }
             } else {
                 null
             }

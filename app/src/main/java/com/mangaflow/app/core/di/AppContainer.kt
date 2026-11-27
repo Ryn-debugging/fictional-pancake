@@ -3,7 +3,9 @@ package com.mangaflow.app.core.di
 import android.content.Context
 import com.mangaflow.app.core.common.DefaultDispatcherProvider
 import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.data.importer.ThumbnailGenerator
 import com.mangaflow.app.data.local.database.MangaFlowDatabase
+import com.mangaflow.app.data.reader.LocalChapterPageLoader
 import com.mangaflow.app.data.repository.InMemoryThemePreferencesRepository
 import com.mangaflow.app.data.repository.RoomCategoryRepository
 import com.mangaflow.app.data.repository.RoomChapterRepository
@@ -11,9 +13,11 @@ import com.mangaflow.app.data.repository.RoomDownloadRepository
 import com.mangaflow.app.data.repository.RoomMangaRepository
 import com.mangaflow.app.data.repository.RoomMangaSourceRepository
 import com.mangaflow.app.data.repository.RoomReadingProgressRepository
+import com.mangaflow.app.data.repository.SafLocalImportRepository
 import com.mangaflow.app.domain.repository.CategoryRepository
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.DownloadRepository
+import com.mangaflow.app.domain.repository.LocalImportRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.MangaSourceRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
@@ -21,8 +25,6 @@ import com.mangaflow.app.domain.repository.ThemePreferencesRepository
 
 /**
  * Root constructor-based dependency injection container for MangaFlow.
- * Exposes domain abstractions and database repositories to ViewModels while allowing
- * clean substitution with in-memory databases or fakes in tests.
  */
 interface AppContainer {
     val applicationContext: Context
@@ -35,20 +37,22 @@ interface AppContainer {
     val readingProgressRepository: ReadingProgressRepository
     val categoryRepository: CategoryRepository
     val downloadRepository: DownloadRepository
+    val localImportRepository: LocalImportRepository
+    val chapterPageLoader: LocalChapterPageLoader
 }
 
 /**
  * Production [AppContainer] wired once in [com.mangaflow.app.MangaFlowApplication].
- * Lazily initializes [MangaFlowDatabase] so cold startup remains fast and non-blocking.
  */
 class DefaultAppContainer(
     context: Context,
+    dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
     databaseProvider: ((Context) -> MangaFlowDatabase)? = null
 ) : AppContainer {
 
     override val applicationContext: Context = context.applicationContext
 
-    override val dispatchers: DispatcherProvider = DefaultDispatcherProvider()
+    override val dispatchers: DispatcherProvider = dispatcherProvider
 
     override val database: MangaFlowDatabase by lazy {
         databaseProvider?.invoke(applicationContext)
@@ -97,6 +101,29 @@ class DefaultAppContainer(
     override val downloadRepository: DownloadRepository by lazy {
         RoomDownloadRepository(
             downloadDao = database.downloadDao(),
+            dispatchers = dispatchers
+        )
+    }
+
+    private val thumbnailGenerator: ThumbnailGenerator by lazy {
+        ThumbnailGenerator(applicationContext)
+    }
+
+    override val localImportRepository: LocalImportRepository by lazy {
+        SafLocalImportRepository(
+            context = applicationContext,
+            sourceRepository = mangaSourceRepository,
+            mangaRepository = mangaRepository,
+            chapterRepository = chapterRepository,
+            categoryRepository = categoryRepository,
+            thumbnailGenerator = thumbnailGenerator,
+            dispatchers = dispatchers
+        )
+    }
+
+    override val chapterPageLoader: LocalChapterPageLoader by lazy {
+        LocalChapterPageLoader(
+            context = applicationContext,
             dispatchers = dispatchers
         )
     }

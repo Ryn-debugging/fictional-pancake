@@ -209,6 +209,7 @@ fun MangaDetailScreen(
                                 MangaCoverArt(
                                     title = detail.manga.title,
                                     paletteIndex = detail.manga.coverPaletteIndex,
+                                    coverUri = detail.manga.coverUri,
                                     formatLabel = detail.manga.formatLabel,
                                     modifier = Modifier
                                         .width(112.dp)

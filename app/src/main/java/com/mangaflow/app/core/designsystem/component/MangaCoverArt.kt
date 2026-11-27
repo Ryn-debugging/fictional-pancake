@@ -16,20 +16,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.mangaflow.app.core.designsystem.theme.CoverGradients
 
 /**
- * Stylized editorial book-cover artwork surface with spine crease highlight, geometric
- * accent rings, monogram watermark, and optional single-line format badge.
+ * Stylized editorial book-cover surface that renders generated local cover thumbnails via Coil
+ * when [coverUri] is available, while seamlessly providing a crisp vector/gradient fallback.
  */
 @Composable
 fun MangaCoverArt(
     title: String,
     paletteIndex: Int,
     modifier: Modifier = Modifier,
+    coverUri: String? = null,
     formatLabel: String? = null,
     shape: Shape = MaterialTheme.shapes.medium
 ) {
@@ -79,6 +82,15 @@ fun MangaCoverArt(
             color = Color.White.copy(alpha = 0.28f),
             modifier = Modifier.align(Alignment.Center)
         )
+
+        if (!coverUri.isNullOrBlank()) {
+            AsyncImage(
+                model = coverUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         if (!formatLabel.isNullOrBlank()) {
             Surface(

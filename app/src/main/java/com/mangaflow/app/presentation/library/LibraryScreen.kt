@@ -1,12 +1,22 @@
 package com.mangaflow.app.presentation.library
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -15,18 +25,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -35,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,6 +87,10 @@ fun LibraryScreen(
     onOpenMangaDetail: (Long) -> Unit = {},
     loadState: UiLoadState<List<MangaItem>> = UiLoadState.Success(emptyList()),
     initialLayoutMode: LibraryLayoutMode = LibraryLayoutMode.GRID,
+    importStatus: ImportUiStatus = ImportUiStatus.Idle,
+    onImportDocuments: ((List<Uri>) -> Unit)? = null,
+    onImportFolderTree: ((Uri?) -> Unit)? = null,
+    onDismissImportStatus: () -> Unit = {},
     onRetry: (() -> Unit)? = null
 ) {
     var layoutMode by rememberSaveable { mutableStateOf(initialLayoutMode) }
@@ -71,6 +98,37 @@ fun LibraryScreen(
     var onlyFavorites by rememberSaveable { mutableStateOf(false) }
     var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.LAST_READ) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showImportDialog by rememberSaveable { mutableStateOf(false) }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onImportDocuments?.invoke(uris)
+        }
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            onImportFolderTree?.invoke(treeUri)
+        }
+    }
+
+    if (showImportDialog) {
+        LocalImportPickerDialog(
+            onPickFiles = {
+                showImportDialog = false
+                documentPickerLauncher.launch(arrayOf("*/*"))
+            },
+            onPickFolder = {
+                showImportDialog = false
+                folderPickerLauncher.launch(null)
+            },
+            onDismiss = { showImportDialog = false }
+        )
+    }
 
     Scaffold(
         modifier = modifier
@@ -146,6 +204,21 @@ fun LibraryScreen(
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 )
             )
+        },
+        floatingActionButton = {
+            if (onImportDocuments != null || onImportFolderTree != null) {
+                ExtendedFloatingActionButton(
+                    onClick = { showImportDialog = true },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null
+                        )
+                    },
+                    text = { Text(text = "Import") },
+                    modifier = Modifier.testTag("library_import_fab")
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -166,6 +239,14 @@ fun LibraryScreen(
                 },
                 modifier = Modifier.padding(bottom = 8.dp)
             )
+
+            AnimatedVisibility(visible = importStatus !is ImportUiStatus.Idle) {
+                ImportStatusBanner(
+                    status = importStatus,
+                    onDismiss = onDismissImportStatus,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
 
             AnimatedContent(
                 targetState = loadState,
@@ -201,6 +282,7 @@ fun LibraryScreen(
                     is UiLoadState.Success -> {
                         val allItems = state.data
                         if (allItems.isEmpty()) {
+                            val hasImporter = onImportDocuments != null || onImportFolderTree != null
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -211,8 +293,27 @@ fun LibraryScreen(
                                     icon = Icons.AutoMirrored.Outlined.LibraryBooks,
                                     title = stringResource(R.string.library_empty_title),
                                     description = stringResource(R.string.library_empty_subtitle),
-                                    primaryActionLabel = stringResource(R.string.library_open_search),
-                                    onPrimaryAction = onOpenSearch
+                                    primaryActionLabel = if (hasImporter) {
+                                        "Import Local Manga"
+                                    } else {
+                                        stringResource(R.string.library_open_search)
+                                    },
+                                    primaryActionTag = if (hasImporter) {
+                                        "library_empty_import_button"
+                                    } else {
+                                        null
+                                    },
+                                    onPrimaryAction = if (hasImporter) {
+                                        { showImportDialog = true }
+                                    } else {
+                                        onOpenSearch
+                                    },
+                                    secondaryActionLabel = if (hasImporter) {
+                                        stringResource(R.string.library_open_search)
+                                    } else {
+                                        null
+                                    },
+                                    onSecondaryAction = if (hasImporter) onOpenSearch else null
                                 )
                             }
                         } else {
@@ -250,7 +351,12 @@ fun LibraryScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .testTag("library_grid_container"),
-                                    contentPadding = PaddingValues(16.dp),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 12.dp,
+                                        bottom = 88.dp
+                                    ),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
@@ -266,7 +372,12 @@ fun LibraryScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .testTag("library_list_container"),
-                                    contentPadding = PaddingValues(16.dp),
+                                    contentPadding = PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 12.dp,
+                                        bottom = 88.dp
+                                    ),
                                     verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     items(filtered, key = { it.id }) { manga ->
@@ -279,6 +390,124 @@ fun LibraryScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalImportPickerDialog(
+    onPickFiles: () -> Unit,
+    onPickFolder: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("local_import_dialog"),
+        title = { Text(text = "Import Local Content") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Select legally obtained CBZ comic archives, standalone images (JPG, PNG, WEBP), or a local manga folder via Android Storage Access Framework.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FilledTonalButton(
+                    onClick = onPickFiles,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("import_pick_files_button")
+                ) {
+                    Icon(imageVector = Icons.Outlined.Description, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "Select CBZ or Image Files")
+                }
+                OutlinedButton(
+                    onClick = onPickFolder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("import_pick_folder_button")
+                ) {
+                    Icon(imageVector = Icons.Outlined.CreateNewFolder, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(text = "Select Local Folder")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ImportStatusBanner(
+    status: ImportUiStatus,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = when (status) {
+        is ImportUiStatus.Error -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer
+    }
+    val contentColor = when (status) {
+        is ImportUiStatus.Error -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSecondaryContainer
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("library_import_feedback_banner"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = containerColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (status is ImportUiStatus.Importing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = contentColor
+                )
+                Text(
+                    text = "Importing local manga…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                val message = when (status) {
+                    is ImportUiStatus.Success -> status.message
+                    is ImportUiStatus.Error -> status.message
+                    ImportUiStatus.Idle, ImportUiStatus.Importing -> ""
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = contentColor,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("dismiss_import_banner_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss import notice",
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

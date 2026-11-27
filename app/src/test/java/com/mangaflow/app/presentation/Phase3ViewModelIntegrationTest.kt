@@ -41,8 +41,15 @@ class Phase3ViewModelIntegrationTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val testDispatcher = mainDispatcherRule.testDispatcher
+        val testDispatchers = object : com.mangaflow.app.core.common.DispatcherProvider {
+            override val main = testDispatcher
+            override val io = testDispatcher
+            override val default = testDispatcher
+        }
         container = DefaultAppContainer(
             context = context,
+            dispatcherProvider = testDispatchers,
             databaseProvider = { MangaFlowDatabase.buildInMemory(it) }
         )
     }

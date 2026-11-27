@@ -52,7 +52,9 @@ data class ChapterItem(
     val title: String,
     val currentPage: Int,
     val totalPages: Int,
-    val releaseOrImportDate: String
+    val releaseOrImportDate: String,
+    val sourceUri: String = "",
+    val sourceFormat: ChapterSourceFormat = ChapterSourceFormat.CBZ
 ) {
     val isCompleted: Boolean
         get() = totalPages > 0 && currentPage >= totalPages

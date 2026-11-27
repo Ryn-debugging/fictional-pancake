@@ -62,6 +62,7 @@ fun MangaGridCard(
                 MangaCoverArt(
                     title = manga.title,
                     paletteIndex = manga.coverPaletteIndex,
+                    coverUri = manga.coverUri,
                     formatLabel = manga.formatLabel,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -174,6 +175,7 @@ fun MangaListRowCard(
             MangaCoverArt(
                 title = manga.title,
                 paletteIndex = manga.coverPaletteIndex,
+                coverUri = manga.coverUri,
                 formatLabel = manga.formatLabel,
                 modifier = Modifier
                     .width(68.dp)
@@ -263,6 +265,7 @@ fun ContinueReadingHeroCard(
             MangaCoverArt(
                 title = manga.title,
                 paletteIndex = manga.coverPaletteIndex,
+                coverUri = manga.coverUri,
                 formatLabel = manga.formatLabel,
                 modifier = Modifier
                     .width(88.dp)

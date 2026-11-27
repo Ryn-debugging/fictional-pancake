@@ -37,7 +37,8 @@ object AppViewModelProvider {
             val container = mangaFlowApplication().container
             LibraryViewModel(
                 mangaRepository = container.mangaRepository,
-                categoryRepository = container.categoryRepository
+                categoryRepository = container.categoryRepository,
+                localImportRepository = container.localImportRepository
             )
         }
 
@@ -68,7 +69,8 @@ object AppViewModelProvider {
             ReaderViewModel(
                 mangaRepository = container.mangaRepository,
                 chapterRepository = container.chapterRepository,
-                readingProgressRepository = container.readingProgressRepository
+                readingProgressRepository = container.readingProgressRepository,
+                chapterPageLoader = container.chapterPageLoader
             )
         }
     }

@@ -9,8 +9,9 @@
 - **Phase 0 — Environment Inspection:** Completed
 - **Phase 1 — Project Foundation:** Completed
 - **Phase 2 — UI Foundation:** Completed
-- **Phase 3 — Database:** Completed (Multi-source Room `2.6.1` + KSP `2.0.21-1.0.28`, all 7 entities, DAOs, explicit migrations, repositories, ViewModel integration, `28/28` passing tests)
-- **Phase 4 — Local Import:** Planned (awaiting approval)
+- **Phase 3 — Database:** Completed (Multi-source Room `2.6.1` + KSP `2.0.21-1.0.28`, all 7 entities, DAOs, explicit migrations, repositories, ViewModel integration)
+- **Phase 4 — Local Import:** Completed (SAF `OpenMultipleDocuments` & `OpenDocumentTree` import for `.cbz`, `.jpg`/`.jpeg`, `.png`, `.webp`, and local folders, binary header validation, `ComicInfo.xml` metadata extraction, cached WebP cover thumbnails, Coil `CbzPageFetcher` streaming, `36/36` passing tests)
+- **Phase 5 — Reader Engine:** Planned (awaiting approval)
 
 ---
 
@@ -20,7 +21,8 @@
 - **Build System:** Gradle `8.8` + Android Gradle Plugin `8.5.2`
 - **Android SDK:** `minSdk = 26` (Android 8.0), `compileSdk = 35`, `targetSdk = 35` (Android 15)
 - **UI & Navigation:** Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4` (Kotlinx Serialization type-safe routes)
-- **Persistence:** Room `2.6.1` (`room-runtime`, `room-ktx`, `room-compiler`, exported schemas in `app/schemas/`, explicit `DatabaseMigrations` without destructive fallbacks)
+- **Persistence & Local Storage:** Room `2.6.1` (`room-runtime`, `room-ktx`, `room-compiler`, exported schemas in `app/schemas/`, explicit `DatabaseMigrations`), Android Storage Access Framework (`androidx.documentfile:documentfile:1.0.1`)
+- **Image Pipeline:** Coil Compose `2.7.0` (`io.coil-kt:coil-compose`) + custom `CbzPageFetcher` for streaming `.cbz` archive entries and downsampled WebP cover thumbnail generation
 - **Dependency Injection:** Constructor-based DI via `AppContainer` and AndroidX `viewModelFactory`
 - **Testing:** JUnit 4, Kotlinx Coroutines Test, Room Testing, Robolectric `4.14.1`, Jetpack Compose UI Test (`ui-test-junit4`)
 

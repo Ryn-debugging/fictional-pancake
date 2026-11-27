@@ -99,12 +99,22 @@ fun MangaFlowNavHost(
         }
 
         composable<LibraryRoute> {
-            val dbLoadState = if (hasAppContainer) {
-                val vm: LibraryViewModel = viewModel(factory = AppViewModelProvider.Factory)
-                val state by vm.libraryState.collectAsStateWithLifecycle()
+            val libraryVm = if (hasAppContainer) {
+                viewModel<LibraryViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val dbLoadState = if (libraryVm != null) {
+                val state by libraryVm.libraryState.collectAsStateWithLifecycle()
                 state
             } else {
                 UiLoadState.Success(emptyList())
+            }
+            val importStatus = if (libraryVm != null) {
+                val status by libraryVm.importStatus.collectAsStateWithLifecycle()
+                status
+            } else {
+                com.mangaflow.app.presentation.library.ImportUiStatus.Idle
             }
 
             val effectiveState = if (isPreviewShowcaseEnabled &&
@@ -117,6 +127,10 @@ fun MangaFlowNavHost(
 
             LibraryScreen(
                 loadState = effectiveState,
+                importStatus = importStatus,
+                onImportDocuments = libraryVm?.let { vm -> vm::importDocuments },
+                onImportFolderTree = libraryVm?.let { vm -> vm::importFolderTree },
+                onDismissImportStatus = libraryVm?.let { vm -> vm::dismissImportStatus } ?: {},
                 onOpenSearch = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
                 },
@@ -196,7 +210,9 @@ fun MangaFlowNavHost(
                 val flow = remember(detailVm, route.mangaId) {
                     detailVm.observeDetail(route.mangaId)
                 }
-                val observed by flow.collectAsStateWithLifecycle(initialValue = null)
+                val observed by flow.collectAsStateWithLifecycle(
+                    initialValue = UiLoadState.Loading
+                )
                 observed
             } else {
                 null
@@ -205,12 +221,12 @@ fun MangaFlowNavHost(
             MangaDetailScreen(
                 mangaId = route.mangaId,
                 loadState = dbDetailState,
-                onToggleFavorite = if (detailVm != null && dbDetailState != null) {
+                onToggleFavorite = if (detailVm != null && dbDetailState is UiLoadState.Success) {
                     { fav -> detailVm.setFavorite(route.mangaId, fav) }
                 } else {
                     null
                 },
-                onSelectReadingStatus = if (detailVm != null && dbDetailState != null) {
+                onSelectReadingStatus = if (detailVm != null && dbDetailState is UiLoadState.Success) {
                     { status -> detailVm.updateReadingStatus(route.mangaId, status) }
                 } else {
                     null
@@ -231,7 +247,9 @@ fun MangaFlowNavHost(
                 val flow = remember(readerVm, route.mangaId, route.chapterId) {
                     readerVm.observeSession(route.mangaId, route.chapterId)
                 }
-                val observed by flow.collectAsStateWithLifecycle(initialValue = null)
+                val observed by flow.collectAsStateWithLifecycle(
+                    initialValue = UiLoadState.Loading
+                )
                 observed
             } else {
                 null
@@ -242,7 +260,7 @@ fun MangaFlowNavHost(
                 chapterId = route.chapterId,
                 readerPreferences = readerPreferences,
                 loadState = dbReaderState,
-                onPageChanged = if (readerVm != null && dbReaderState != null) {
+                onPageChanged = if (readerVm != null && dbReaderState is UiLoadState.Success) {
                     { page, total ->
                         readerVm.recordPageProgress(
                             mangaId = route.mangaId,

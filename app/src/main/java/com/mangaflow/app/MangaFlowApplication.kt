@@ -1,13 +1,19 @@
 package com.mangaflow.app
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.memory.MemoryCache
 import com.mangaflow.app.core.di.AppContainer
 import com.mangaflow.app.core.di.DefaultAppContainer
+import com.mangaflow.app.data.image.CbzPageFetcher
+import com.mangaflow.app.data.image.CbzPageKeyer
 
 /**
- * Application entrypoint holding the constructor-based [AppContainer].
+ * Application entrypoint holding the constructor-based [AppContainer] and configuring
+ * a memory-bounded Coil [ImageLoader] capable of streaming individual `.cbz` archive pages.
  */
-class MangaFlowApplication : Application() {
+class MangaFlowApplication : Application(), ImageLoaderFactory {
 
     lateinit var container: AppContainer
         internal set
@@ -18,4 +24,17 @@ class MangaFlowApplication : Application() {
             container = DefaultAppContainer(this)
         }
     }
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components {
+            add(CbzPageKeyer())
+            add(CbzPageFetcher.Factory(this@MangaFlowApplication))
+        }
+        .memoryCache {
+            MemoryCache.Builder(this)
+                .maxSizePercent(0.20)
+                .build()
+        }
+        .crossfade(true)
+        .build()
 }

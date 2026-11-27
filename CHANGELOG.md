@@ -2,6 +2,15 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [0.4.0-phase4] — 2026-11-27
+
+### Added
+- **SAF Local Import (`SafLocalImportRepository`, `SafDocumentScanner`):** Implemented Android Storage Access Framework import via `OpenMultipleDocuments` and `OpenDocumentTree` with persistable read URI permissions (`takePersistableUriPermission`), supporting `.cbz` archives, `.jpg`/`.jpeg`/`.png`/`.webp` images, flat image folders, and multi-chapter series folders.
+- **Format Validation & Natural Sorting (`FileFormatValidator`, `NaturalOrderComparator`):** Added binary magic-byte header verification (`ZIP`, `JPEG`, `PNG`, `RIFF/WEBP`), OS junk entry filtering (`__MACOSX`, `.DS_Store`, `Thumbs.db`), zip-slip path rejection, and natural alphanumeric page/chapter ordering.
+- **Metadata Extraction & Thumbnail Generation (`ComicInfoMetadataParser`, `CbzArchiveInspector`, `ThumbnailGenerator`):** Added hardened `ComicInfo.xml` metadata extraction (`Series`, `Title`, `Number`, `Writer`, `Summary`, `Genre` -> Room categories), filename fallback heuristics, and downsampled WebP cover thumbnail generation under `filesDir/thumbnails/`.
+- **Real Local Page Rendering (`CbzPageFetcher`, `LocalChapterPageLoader`, `MangaCoverArt`, `ReaderScreen`):** Configured `MangaFlowApplication` with a custom Coil `ImageLoader` streaming `.cbz` archive entries on demand and rendering real cover thumbnails and chapter pages across `LibraryScreen`, `MangaDetailScreen`, `HistoryScreen`, and `ReaderScreen`.
+- **Phase 4 Test Suite:** Added `FileFormatAndMetadataUnitTest`, `LocalImportIntegrationTest`, and `Phase4EndToEndUiTest` (`36/36` total tests passing, `0` lint issues).
+
 ## [0.3.0-phase3] — 2026-11-27
 
 ### Added
