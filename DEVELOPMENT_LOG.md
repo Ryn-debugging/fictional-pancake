@@ -106,3 +106,27 @@ Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --con
   - `Phase5ReaderErrorStateTest` (`1 / 1` passed): Verified missing-image URI error card (`reader_page_error_1`) and retry button (`reader_page_retry_1`) render safely without crashing.
   - Phase 1–4 Regression Suites (`32 / 32` passed): `FileFormatAndMetadataUnitTest` (`3/3`), `Phase4EndToEndUiTest` (`1/1`), `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phase 6 — Source Engine & Connectors (2026-11-27)
+
+### Implementation Details
+1. **Domain Source Layer (`domain/source/`, `versionCode = 6`, `versionName = "0.6.0"`):**
+   - Defined pure domain contracts (`SourceMetadata`, `SourceMangaIdentity`, `SourceConfiguration`, `SourceHealthState`, `SourceAvailabilityStatus`, `SourceError` + `SourceErrorException`, `SourceSearchQuery`, `CatalogMangaSummary`, `CatalogMangaDetails`, `CatalogChapter`, `CatalogPage`, `CatalogSearchPage`, `SourceCatalogEntry`, `CachedSourceManga`, `SourceSearchOutcome`), `MangaSourceConnector`, and `MangaSourceEngine`, completely isolated from Room entities and wire JSON DTOs.
+   - Propagated `sourceId`, `sourceMangaKey`, and `sourceChapterKey` through `MangaItem` / `ChapterItem` and added source-scoped DAO/repository lookups (`getMangaBySource`, `getMangaBySourceKey`, `getChapterBySourceKey`).
+2. **Data Source Layer (`data/source/`):**
+   - Implemented `@Serializable` JSON DTOs (`JsonCatalogDtos.kt`) and strict payload validation (`SourceDtoMappers.kt`) returning `SourceError.InvalidPayload` on malformed or incomplete payloads.
+   - Implemented `SourceHttpTransport` and `UrlConnectionSourceHttpTransport` (`HttpURLConnection`, explicit `connectTimeout`/`readTimeout`, `withTimeout`) mapping timeouts, network errors, `401/403`, `404`, and `4xx/5xx` statuses into typed `SourceError`s.
+   - Implemented `LocalMangaSourceConnector` (wrapping local Room repositories + `LocalChapterPageLoader`) and `AuthorizedJsonSourceConnector` (strictly for explicitly permitted JSON catalog APIs, with zero web/HTML scraping or access-control circumvention).
+   - Implemented `DefaultMangaSourceEngine` with thread-safe connector registration, permanent built-in `LOCAL` protection, per-source `SourceConfiguration` & availability tracking, Room `manga_sources` sync, disabled-source guard, and non-destructive multi-source Room caching.
+3. **DI & Reader Integration (`AppContainer`, `AppViewModelProvider`, `LocalChapterPageLoader`, `ReaderViewModel`, `AndroidManifest.xml`):**
+   - Added `android.permission.INTERNET` to `AndroidManifest.xml`, exposed `sourceHttpTransport` and `sourceEngine` on `AppContainer`, and updated `LocalChapterPageLoader` & `ReaderViewModel` to resolve `ChapterSourceFormat.REMOTE` pages into `ReaderPageSource.DirectUri` via `MangaSourceEngine`.
+
+### Build, Test & Lint Verification Results
+Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --console=plain`:
+- **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL` (`app/build/outputs/apk/debug/app-debug.apk`, `versionCode = 6`, `versionName = "0.6.0"`).
+- **Unit, Integration, Room SQLite & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **48 / 48 passed** (`0` failures, `0` errors, `0` skipped):
+  - `Phase6SourceEngineTest` (`6 / 6` passed): Verified `LOCAL` + multi-connector registration/unregistration synced with Room, full authorized remote search/details/chapters/Room-cache/`ReaderViewModel` page flow, `LOCAL` connector search/streaming, timeout/network/`401`/`503`/disabled `SourceError` handling, malformed/incomplete JSON `InvalidPayload` resilience, and full multi-source isolation across `LOCAL`, `OPEN_COMICS_EN`, and `OPEN_COMICS_ID` sharing identical `sourceMangaKey = "manga-001"`.
+  - Phase 1–5 Regression Suites (`42 / 42` passed): `LocalImportIntegrationTest` (`6/6`), `Phase5ReaderEngineTest` (`3/3`), `Phase5ReaderErrorStateTest` (`1/1`), `FileFormatAndMetadataUnitTest` (`3/3`), `Phase4EndToEndUiTest` (`1/1`), `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
+- **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).

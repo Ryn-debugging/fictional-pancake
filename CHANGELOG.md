@@ -2,6 +2,17 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [0.6.0-phase6] — 2026-11-27
+
+### Added
+- **Domain Source Architecture (`domain/source/`):** Added pure domain models (`SourceMetadata`, `SourceMangaIdentity`, `SourceConfiguration`, `SourceHealthState`, `SourceAvailabilityStatus`, typed `SourceError` + `SourceErrorException`, `SourceSearchQuery`, `CatalogMangaSummary`, `CatalogMangaDetails`, `CatalogChapter`, `CatalogPage`, `CatalogSearchPage`, `SourceCatalogEntry`, `CachedSourceManga`, `SourceSearchOutcome`) and `MangaSourceConnector` / `MangaSourceEngine` interfaces completely separated from wire DTOs and Room entities.
+- **Injectable HTTP Transport & Strict JSON DTO Validation (`data/source/network/`, `data/source/dto/`, `data/source/mapper/`):** Added `SourceHttpTransport` + `UrlConnectionSourceHttpTransport` (`HttpURLConnection`, explicit timeouts, coroutine `withTimeout`), `@Serializable` JSON catalog DTOs (`JsonCatalogResponseDto`, `JsonMangaDto`, `JsonChapterListResponseDto`, `JsonChapterDto`, `JsonPageListDto`, `JsonHealthDto`), and strict `SourceDtoMappers` rejecting malformed or incomplete responses with `SourceError.InvalidPayload`.
+- **Built-in Local & Authorized JSON Catalog Connectors (`data/source/connector/`):**
+  - Implemented `LocalMangaSourceConnector` (`LOCAL`) exposing locally imported manga, chapters, and pages through the unified connector interface.
+  - Implemented `AuthorizedJsonSourceConnector` (`AUTHORIZED_REMOTE`) strictly for explicitly permitted JSON catalog endpoints (no unauthorized web/HTML scraping, DRM circumvention, or auth bypass).
+- **Thread-Safe Source Engine & Reader Integration (`DefaultMangaSourceEngine`, `AppContainer`, `LocalChapterPageLoader`, `ReaderViewModel`):** Implemented connector registration/sync into Room `manga_sources`, per-source configuration & disabled-source guards, non-destructive multi-source Room caching under `(sourceId, sourceMangaKey)`, and `ReaderPageSource.DirectUri` resolution for remote chapters inside `ReaderViewModel`.
+- **Phase 6 Test Suite (`Phase6SourceEngineTest`):** Added 6 unit + Room integration tests verifying connector registration/unregistration, full authorized catalog-to-reader workflow, `LOCAL` connector pipeline, timeouts/network/HTTP/disabled error mapping, invalid JSON resilience, and complete multi-source isolation across `LOCAL`, `OPEN_COMICS_EN`, and `OPEN_COMICS_ID` (`48/48` total tests passing, `0` lint issues).
+
 ## [0.5.0-phase5] — 2026-11-27
 
 ### Added

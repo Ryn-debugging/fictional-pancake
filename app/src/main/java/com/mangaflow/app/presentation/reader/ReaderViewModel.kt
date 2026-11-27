@@ -5,10 +5,13 @@ import androidx.lifecycle.viewModelScope
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.data.reader.LocalChapterPageLoader
+import com.mangaflow.app.domain.model.ChapterSourceFormat
+import com.mangaflow.app.domain.model.ReaderPageSource
 import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
+import com.mangaflow.app.domain.source.MangaSourceEngine
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -16,14 +19,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel resolving chapter reader sessions (including streaming local page descriptors)
- * from Room and persisting reading progress.
+ * ViewModel resolving chapter reader sessions (including streaming local page descriptors
+ * and authorized remote source pages) from Room and persisting reading progress.
  */
 class ReaderViewModel(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     private val readingProgressRepository: ReadingProgressRepository,
-    private val chapterPageLoader: LocalChapterPageLoader? = null
+    private val chapterPageLoader: LocalChapterPageLoader? = null,
+    private val sourceEngine: MangaSourceEngine? = null
 ) : ViewModel() {
 
     private val promotedMangaIds = ConcurrentHashMap.newKeySet<Long>()
@@ -38,10 +42,23 @@ class ReaderViewModel(
             val currentIndex = chapters.indexOfFirst { it.id == chapterId }
             val chapter = if (currentIndex >= 0) chapters[currentIndex] else null
             if (manga != null && chapter != null) {
-                val pagesResult = if (chapterPageLoader != null && chapter.sourceUri.isNotBlank()) {
-                    chapterPageLoader.loadPages(chapter)
-                } else {
-                    AppResult.Success(emptyList())
+                val pagesResult = when {
+                    chapter.sourceFormat == ChapterSourceFormat.REMOTE && sourceEngine != null -> {
+                        val key = chapter.sourceChapterKey.ifBlank { chapter.sourceUri }
+                        when (val remotePages = sourceEngine.getChapterPages(manga.sourceId, key)) {
+                            is AppResult.Error -> remotePages
+                            is AppResult.Success -> AppResult.Success(
+                                remotePages.data
+                                    .sortedBy { it.index }
+                                    .map { ReaderPageSource.DirectUri(it.imageUrlOrUri) }
+                            )
+                        }
+                    }
+                    chapterPageLoader != null &&
+                        (chapter.sourceUri.isNotBlank() || chapter.sourceFormat == ChapterSourceFormat.REMOTE) -> {
+                        chapterPageLoader.loadPages(chapter = chapter, sourceId = manga.sourceId)
+                    }
+                    else -> AppResult.Success(emptyList())
                 }
 
                 when (pagesResult) {

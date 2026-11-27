@@ -160,6 +160,24 @@ interface MangaDao {
     )
     fun observeCollectionStats(): Flow<CollectionStatsRow>
 
+    @Transaction
+    @Query(
+        """
+        SELECT m.*,
+            (SELECT COUNT(*) FROM chapters c WHERE c.manga_id = m.id) AS total_chapters,
+            (SELECT COUNT(*) FROM reading_progress rp WHERE rp.manga_id = m.id AND rp.is_completed = 1) AS read_chapters,
+            (SELECT rp.chapter_id FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_id,
+            (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
+            COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
+            COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+        FROM manga m
+        WHERE m.source_id = :sourceId
+        ORDER BY m.title COLLATE NOCASE ASC, m.id ASC
+        """
+    )
+    suspend fun getSummariesBySource(sourceId: String): List<MangaSummaryWithCategories>
+
     @Query("UPDATE manga SET reading_status = :status, updated_at = :updatedAt WHERE id = :mangaId")
     suspend fun updateReadingStatus(mangaId: Long, status: ReadingStatus, updatedAt: Long)
 

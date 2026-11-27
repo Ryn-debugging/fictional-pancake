@@ -70,7 +70,8 @@ object AppViewModelProvider {
                 mangaRepository = container.mangaRepository,
                 chapterRepository = container.chapterRepository,
                 readingProgressRepository = container.readingProgressRepository,
-                chapterPageLoader = container.chapterPageLoader
+                chapterPageLoader = container.chapterPageLoader,
+                sourceEngine = container.sourceEngine
             )
         }
     }

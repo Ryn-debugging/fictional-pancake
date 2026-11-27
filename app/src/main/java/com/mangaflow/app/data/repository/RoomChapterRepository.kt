@@ -27,6 +27,14 @@ class RoomChapterRepository(
             chapterDao.getChapterWithProgressById(chapterId)?.toUiModel()
         }
 
+    override suspend fun getChapterBySourceKey(
+        mangaId: Long,
+        sourceChapterKey: String
+    ): ChapterItem? =
+        withContext(dispatchers.io) {
+            chapterDao.getChapterWithProgressBySourceKey(mangaId, sourceChapterKey)?.toUiModel()
+        }
+
     override suspend fun upsertChapter(request: ChapterUpsertRequest): Long =
         withContext(dispatchers.io) {
             chapterDao.upsertBySourceKey(request.toEntity())

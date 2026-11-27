@@ -12,6 +12,7 @@
 - **Phase 3 — Database:** Completed (Multi-source Room `2.6.1` + KSP `2.0.21-1.0.28`, all 7 entities, DAOs, explicit migrations, repositories, ViewModel integration)
 - **Phase 4 — Local Import:** Completed (SAF `OpenMultipleDocuments` & `OpenDocumentTree` import for `.cbz`/`.zip` archives, `.jpg`/`.jpeg`/`.png`/`.webp` images, and local folders, binary header validation, `ComicInfo.xml` metadata extraction, cached WebP cover thumbnails, Coil `CbzPageFetcher` streaming, Room restart persistence)
 - **Phase 5 — Reader Engine:** Completed (Vertical scroll offset restore, RTL/LTR `HorizontalPager` + double-page spreads, pinch/double-tap zoom & pan, Fit Screen / Fit Width scaling, immersive fullscreen, adjacent chapter switching, loading/error/retry page states, bounded adjacent-page preloading, `42/42` passing tests, `0` lint issues)
+- **Phase 6 — Source Engine & Connectors:** Completed (Modular `MangaSourceConnector` + `MangaSourceEngine`, pure domain catalog & `SourceError` models, built-in `LocalMangaSourceConnector`, `AuthorizedJsonSourceConnector` over injectable `SourceHttpTransport`, multi-source Room caching, `ReaderViewModel` remote page resolution, `48/48` passing tests, `0` lint issues)
 
 ---
 
@@ -23,6 +24,7 @@
 - **UI & Navigation:** Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4` (Kotlinx Serialization type-safe routes)
 - **Persistence & Local Storage:** Room `2.6.1` (`room-runtime`, `room-ktx`, `room-compiler`, exported schemas in `app/schemas/`, explicit `DatabaseMigrations`), Android Storage Access Framework (`androidx.documentfile:documentfile:1.0.1`)
 - **Image Pipeline:** Coil Compose `2.7.0` (`io.coil-kt:coil-compose`) + custom `CbzPageFetcher` & `DirectPageUriMapper` for streaming `.cbz`/`.zip` archive entries and downsampled WebP cover thumbnail generation
+- **Source Engine & Networking:** Modular `DefaultMangaSourceEngine`, `LocalMangaSourceConnector`, `AuthorizedJsonSourceConnector`, `UrlConnectionSourceHttpTransport`, and Kotlinx Serialization JSON DTO mappers (`Json { ignoreUnknownKeys = true }`)
 - **Dependency Injection:** Constructor-based DI via `AppContainer` and AndroidX `viewModelFactory`
 - **Testing:** JUnit 4, Kotlinx Coroutines Test, Room Testing, Robolectric `4.14.1`, Jetpack Compose UI Test (`ui-test-junit4`)
 
@@ -58,4 +60,4 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ## Content Source Policy
 
-MangaFlow works with locally imported, legally obtained user content via the Android Storage Access Framework (SAF), and its multi-source database layer is prepared strictly for future **authorized** online providers. It contains no unauthorized scraping, DRM circumvention, or access-control bypass mechanisms.
+MangaFlow prioritizes locally imported, legally obtained user content via the Android Storage Access Framework (SAF) through its built-in `LocalMangaSourceConnector`. Any third-party online catalog connected through `AuthorizedJsonSourceConnector` **must** expose an official, explicitly permitted JSON catalog endpoint (`SourceKind.AUTHORIZED_REMOTE`). MangaFlow performs no unauthorized web/HTML scraping, no DRM circumvention, and no authentication or access-control bypass.

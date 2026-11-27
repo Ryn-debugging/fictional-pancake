@@ -17,6 +17,8 @@ interface MangaRepository {
     fun observeMangaById(mangaId: Long): Flow<MangaItem?>
     suspend fun getMangaById(mangaId: Long): MangaItem?
     suspend fun getMangaIdBySourceKey(sourceId: String, sourceMangaKey: String): Long?
+    suspend fun getMangaBySourceKey(sourceId: String, sourceMangaKey: String): MangaItem?
+    suspend fun getMangaBySource(sourceId: String): List<MangaItem>
     suspend fun upsertManga(request: MangaUpsertRequest): Long
     suspend fun updateReadingStatus(mangaId: Long, status: ReadingStatus)
     suspend fun setFavorite(mangaId: Long, isFavorite: Boolean)

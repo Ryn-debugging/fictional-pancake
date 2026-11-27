@@ -143,6 +143,7 @@ class Phase4EndToEndUiTest {
             assertEquals(2, savedChapterProgress?.currentPage)
             assertEquals(3, savedChapterProgress?.totalPages)
         } finally {
+            composeRule.activityRule.scenario.close()
             testContainer.database.close()
         }
     }

@@ -58,6 +58,17 @@ class RoomMangaRepository(
             mangaDao.getIdBySourceKey(sourceId, sourceMangaKey)
         }
 
+    override suspend fun getMangaBySourceKey(sourceId: String, sourceMangaKey: String): MangaItem? =
+        withContext(dispatchers.io) {
+            val id = mangaDao.getIdBySourceKey(sourceId, sourceMangaKey) ?: return@withContext null
+            mangaDao.getSummaryById(id)?.toUiModel()
+        }
+
+    override suspend fun getMangaBySource(sourceId: String): List<MangaItem> =
+        withContext(dispatchers.io) {
+            mangaDao.getSummariesBySource(sourceId).map { it.toUiModel() }
+        }
+
     override suspend fun upsertManga(request: MangaUpsertRequest): Long =
         withContext(dispatchers.io) {
             if (request.sourceId == MangaSource.LOCAL_SOURCE_ID) {

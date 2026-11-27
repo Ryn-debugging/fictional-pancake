@@ -92,7 +92,9 @@ fun MangaSummaryCoreRow.toUiModel(categoryNames: List<String> = emptyList()): Ma
     currentPage = currentPage,
     totalPages = totalPages,
     addedOrder = (manga.dateAdded / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-    lastReadOrder = (lastReadAt / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    lastReadOrder = (lastReadAt / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+    sourceId = manga.sourceId,
+    sourceMangaKey = manga.sourceMangaKey
 )
 
 fun ChapterUpsertRequest.toEntity(): ChapterEntity = ChapterEntity(
@@ -128,7 +130,8 @@ fun ChapterWithProgressRow.toUiModel(): ChapterItem {
         totalPages = effectiveTotal,
         releaseOrImportDate = formatTag,
         sourceUri = chapter.sourceUri,
-        sourceFormat = chapter.sourceFormat
+        sourceFormat = chapter.sourceFormat,
+        sourceChapterKey = chapter.sourceChapterKey
     )
 }
 

@@ -11,22 +11,29 @@ import com.mangaflow.app.data.importer.CbzArchiveInspector
 import com.mangaflow.app.data.importer.SafDocumentScanner
 import com.mangaflow.app.domain.model.ChapterItem
 import com.mangaflow.app.domain.model.ChapterSourceFormat
+import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.ReaderPageSource
+import com.mangaflow.app.domain.source.MangaSourceEngine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /**
  * Resolves ordered [ReaderPageSource] descriptors for locally imported chapters
- * (`CBZ`, `IMAGE_FOLDER`, and `SINGLE_IMAGE`) without loading page bitmaps eagerly into RAM.
+ * (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) and delegates `REMOTE` chapters to [MangaSourceEngine]
+ * without loading page bitmaps eagerly into RAM.
  */
 class LocalChapterPageLoader(
     private val context: Context,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val sourceEngineProvider: (() -> MangaSourceEngine)? = null
 ) {
 
-    suspend fun loadPages(chapter: ChapterItem): AppResult<List<ReaderPageSource>> =
+    suspend fun loadPages(
+        chapter: ChapterItem,
+        sourceId: String = MangaSource.LOCAL_SOURCE_ID
+    ): AppResult<List<ReaderPageSource>> =
         withContext(dispatchers.io) {
-            if (chapter.sourceUri.isBlank()) {
+            if (chapter.sourceUri.isBlank() && chapter.sourceFormat != ChapterSourceFormat.REMOTE) {
                 return@withContext AppResult.Success(emptyList())
             }
 
@@ -34,9 +41,29 @@ class LocalChapterPageLoader(
                 ChapterSourceFormat.CBZ -> resolveCbzPages(chapter.sourceUri)
                 ChapterSourceFormat.IMAGE_FOLDER -> resolveFolderPages(chapter.sourceUri)
                 ChapterSourceFormat.SINGLE_IMAGE -> resolveSingleOrBatchImagePages(chapter.sourceUri)
-                ChapterSourceFormat.REMOTE -> AppResult.Success(emptyList())
+                ChapterSourceFormat.REMOTE -> resolveRemotePages(chapter, sourceId)
             }
         }
+
+    private suspend fun resolveRemotePages(
+        chapter: ChapterItem,
+        sourceId: String
+    ): AppResult<List<ReaderPageSource>> {
+        val engine = sourceEngineProvider?.invoke()
+            ?: return AppResult.Success(emptyList())
+        val chapterKey = chapter.sourceChapterKey.ifBlank { chapter.sourceUri }
+        if (chapterKey.isBlank()) {
+            return AppResult.Error("Remote chapter source key is missing")
+        }
+        return when (val pagesResult = engine.getChapterPages(sourceId = sourceId, sourceChapterKey = chapterKey)) {
+            is AppResult.Error -> pagesResult
+            is AppResult.Success -> AppResult.Success(
+                pagesResult.data
+                    .sortedBy { it.index }
+                    .map { page -> ReaderPageSource.DirectUri(page.imageUrlOrUri) }
+            )
+        }
+    }
 
     private fun resolveCbzPages(sourceUriString: String): AppResult<List<ReaderPageSource>> {
         val uri = Uri.parse(sourceUriString)

@@ -22,7 +22,9 @@ data class MangaItem(
     val currentPage: Int = 0,
     val totalPages: Int = 0,
     val addedOrder: Int = 0,
-    val lastReadOrder: Int = 0
+    val lastReadOrder: Int = 0,
+    val sourceId: String = MangaSource.LOCAL_SOURCE_ID,
+    val sourceMangaKey: String = ""
 ) {
     val unreadChapters: Int
         get() = (totalChapters - readChapters).coerceAtLeast(0)
@@ -54,7 +56,8 @@ data class ChapterItem(
     val totalPages: Int,
     val releaseOrImportDate: String,
     val sourceUri: String = "",
-    val sourceFormat: ChapterSourceFormat = ChapterSourceFormat.CBZ
+    val sourceFormat: ChapterSourceFormat = ChapterSourceFormat.CBZ,
+    val sourceChapterKey: String = ""
 ) {
     val isCompleted: Boolean
         get() = totalPages > 0 && currentPage >= totalPages

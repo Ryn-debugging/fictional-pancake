@@ -24,6 +24,8 @@ class MangaFlowApplication : Application(), ImageLoaderFactory {
         if (!::container.isInitialized) {
             container = DefaultAppContainer(this)
         }
+        // Touching sourceEngine ensures the built-in LOCAL connector is registered at startup
+        container.sourceEngine.getRegisteredConnectors()
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)

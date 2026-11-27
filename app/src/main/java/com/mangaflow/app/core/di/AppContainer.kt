@@ -14,6 +14,10 @@ import com.mangaflow.app.data.repository.RoomMangaRepository
 import com.mangaflow.app.data.repository.RoomMangaSourceRepository
 import com.mangaflow.app.data.repository.RoomReadingProgressRepository
 import com.mangaflow.app.data.repository.SafLocalImportRepository
+import com.mangaflow.app.data.source.DefaultMangaSourceEngine
+import com.mangaflow.app.data.source.connector.LocalMangaSourceConnector
+import com.mangaflow.app.data.source.network.SourceHttpTransport
+import com.mangaflow.app.data.source.network.UrlConnectionSourceHttpTransport
 import com.mangaflow.app.domain.repository.CategoryRepository
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.DownloadRepository
@@ -22,6 +26,8 @@ import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.MangaSourceRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
 import com.mangaflow.app.domain.repository.ThemePreferencesRepository
+import com.mangaflow.app.domain.source.MangaSourceConnector
+import com.mangaflow.app.domain.source.MangaSourceEngine
 
 /**
  * Root constructor-based dependency injection container for MangaFlow.
@@ -39,6 +45,8 @@ interface AppContainer {
     val downloadRepository: DownloadRepository
     val localImportRepository: LocalImportRepository
     val chapterPageLoader: LocalChapterPageLoader
+    val sourceHttpTransport: SourceHttpTransport
+    val sourceEngine: MangaSourceEngine
 }
 
 /**
@@ -47,6 +55,7 @@ interface AppContainer {
 class DefaultAppContainer(
     context: Context,
     dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
+    httpTransportOverride: SourceHttpTransport? = null,
     databaseProvider: ((Context) -> MangaFlowDatabase)? = null
 ) : AppContainer {
 
@@ -124,7 +133,32 @@ class DefaultAppContainer(
     override val chapterPageLoader: LocalChapterPageLoader by lazy {
         LocalChapterPageLoader(
             context = applicationContext,
+            dispatchers = dispatchers,
+            sourceEngineProvider = { sourceEngine }
+        )
+    }
+
+    override val sourceHttpTransport: SourceHttpTransport by lazy {
+        httpTransportOverride ?: UrlConnectionSourceHttpTransport(dispatchers = dispatchers)
+    }
+
+    private val localSourceConnector: MangaSourceConnector by lazy {
+        LocalMangaSourceConnector(
+            mangaRepository = mangaRepository,
+            chapterRepository = chapterRepository,
+            localChapterPageLoader = chapterPageLoader,
             dispatchers = dispatchers
+        )
+    }
+
+    override val sourceEngine: MangaSourceEngine by lazy {
+        DefaultMangaSourceEngine(
+            sourceRepository = mangaSourceRepository,
+            mangaRepository = mangaRepository,
+            chapterRepository = chapterRepository,
+            categoryRepository = categoryRepository,
+            dispatchers = dispatchers,
+            builtInLocalConnector = localSourceConnector
         )
     }
 }

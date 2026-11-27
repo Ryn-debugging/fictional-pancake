@@ -185,6 +185,7 @@ class Phase5ReaderEngineTest {
                 }
             }
         } finally {
+            composeRule.activityRule.scenario.close()
             testContainer.database.close()
         }
     }
@@ -264,6 +265,7 @@ class Phase5ReaderEngineTest {
             }
             composeRule.onNodeWithText("Page 4 / 5").assertIsDisplayed()
         } finally {
+            composeRule.activityRule.scenario.close()
             restartedContainer.database.close()
         }
     }
@@ -336,6 +338,7 @@ class Phase5ReaderEngineTest {
             }
             composeRule.onNodeWithTag("screen_manga_detail").assertIsDisplayed()
         } finally {
+            composeRule.activityRule.scenario.close()
             testContainer.database.close()
         }
     }

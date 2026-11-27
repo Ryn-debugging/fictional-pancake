@@ -74,6 +74,23 @@ interface ChapterDao {
     )
     suspend fun getChapterWithProgressById(chapterId: Long): ChapterWithProgressRow?
 
+    @Query(
+        """
+        SELECT c.*,
+            COALESCE(rp.current_page, 0) AS progress_current_page,
+            COALESCE(rp.total_pages, c.page_count) AS progress_total_pages,
+            COALESCE(rp.is_completed, 0) AS progress_is_completed
+        FROM chapters c
+        LEFT JOIN reading_progress rp ON rp.chapter_id = c.id
+        WHERE c.manga_id = :mangaId AND c.source_chapter_key = :sourceChapterKey
+        LIMIT 1
+        """
+    )
+    suspend fun getChapterWithProgressBySourceKey(
+        mangaId: Long,
+        sourceChapterKey: String
+    ): ChapterWithProgressRow?
+
     @Query("DELETE FROM chapters WHERE id = :chapterId")
     suspend fun deleteById(chapterId: Long)
 }

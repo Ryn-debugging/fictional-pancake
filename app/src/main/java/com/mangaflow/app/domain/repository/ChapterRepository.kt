@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 interface ChapterRepository {
     fun observeChaptersForManga(mangaId: Long): Flow<List<ChapterItem>>
     suspend fun getChapterById(chapterId: Long): ChapterItem?
+    suspend fun getChapterBySourceKey(mangaId: Long, sourceChapterKey: String): ChapterItem?
     suspend fun upsertChapter(request: ChapterUpsertRequest): Long
     suspend fun upsertChapters(requests: List<ChapterUpsertRequest>): List<Long>
     suspend fun deleteChapter(chapterId: Long)
