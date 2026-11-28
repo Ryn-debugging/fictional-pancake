@@ -2,6 +2,18 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [0.7.0-phase7] — 2026-11-28
+
+### Added
+- **Persistent Search History (`SearchHistoryRepository`, `FileSearchHistoryRepository`, `AppContainer`):** Implemented atomic JSON file-backed search history persisting trimmed, case-insensitive deduplicated queries across app restarts (`observeRecentQueries`, `recordQuery`, `removeQuery`, `clearHistory`).
+- **Unified Multi-Source Search, Filters, Sorting & Library Addition (`SearchViewModel`, `SearchScreen`, `LibraryModels`, `MangaDetailViewModel`, `MangaDetailScreen`):**
+  - Added instant Room local filtering combined with live search across enabled `AUTHORIZED_REMOTE` connectors, per-source non-fatal error warnings, `Catalog Results` section with one-tap `"Add to Library"` / `"In Library"` actions, and remote detail inspection (`addToLibrary = false`) paired with `"Add to Library"` / `"In Library"` toggling on `MangaDetailScreen`.
+  - Added `Recent Searches` chips (with delete & `"Clear History"`), practical title/author/category suggestions, Source filter chips, Category filter chips, `StatusFilterChipRow`, and deterministic `LibrarySortOption` sorting (`TITLE`, `LAST_READ`, `DATE_ADDED`, `UNREAD_COUNT`, `PROGRESS_DESC`).
+  - Propagated `sourceName`, `inLibrary`, `dateAddedMillis`, and `lastReadAtMillis` from Room projections into `MangaItem`.
+- **Custom Category Management (`LibraryViewModel`, `LibraryScreen`, `MangaDetailViewModel`, `MangaDetailScreen`):** Added category creation/deletion dialogs, category filter chips in `LibraryScreen`, and category assignment/creation dialogs in `MangaDetailScreen`.
+- **Source Manager (`SourceManagerScreen`, `SourceManagerViewModel`, `SourceManagerRoute`, `SettingsScreen`):** Added full Source Manager screen reachable from `SearchScreen` and `SettingsScreen`, showing source metadata, enable/disable switches, live availability badges & status probes, refresh-all, and an `"Add Authorized JSON Source"` dialog.
+- **Phase 7 Test Suite (`Phase7SearchAndSourceManagerTest`):** Added 6 unit, Room, and Robolectric Compose UI tests covering local/remote search, adding remote hits into the unified library, source & category filtering, category management, all sort options, persistent search history across restarts, disabled-source exclusion, and `SearchScreen -> SourceManagerScreen` navigation (`54/54` total tests passing, `0` lint issues).
+
 ## [0.6.0-phase6] — 2026-11-27
 
 ### Added

@@ -24,7 +24,11 @@ data class MangaItem(
     val addedOrder: Int = 0,
     val lastReadOrder: Int = 0,
     val sourceId: String = MangaSource.LOCAL_SOURCE_ID,
-    val sourceMangaKey: String = ""
+    val sourceMangaKey: String = "",
+    val sourceName: String = "Local Storage",
+    val inLibrary: Boolean = true,
+    val dateAddedMillis: Long = addedOrder.toLong() * 1000L,
+    val lastReadAtMillis: Long = lastReadOrder.toLong() * 1000L
 ) {
     val unreadChapters: Int
         get() = (totalChapters - readChapters).coerceAtLeast(0)

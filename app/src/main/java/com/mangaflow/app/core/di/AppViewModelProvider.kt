@@ -12,6 +12,7 @@ import com.mangaflow.app.presentation.home.HomeViewModel
 import com.mangaflow.app.presentation.library.LibraryViewModel
 import com.mangaflow.app.presentation.reader.ReaderViewModel
 import com.mangaflow.app.presentation.search.SearchViewModel
+import com.mangaflow.app.presentation.sourcemanager.SourceManagerViewModel
 
 /**
  * Centralized AndroidX [ViewModelProvider.Factory] wiring constructor dependencies
@@ -45,7 +46,10 @@ object AppViewModelProvider {
         initializer {
             val container = mangaFlowApplication().container
             SearchViewModel(
-                mangaRepository = container.mangaRepository
+                mangaRepository = container.mangaRepository,
+                categoryRepository = container.categoryRepository,
+                sourceEngine = container.sourceEngine,
+                searchHistoryRepository = container.searchHistoryRepository
             )
         }
 
@@ -60,7 +64,8 @@ object AppViewModelProvider {
             val container = mangaFlowApplication().container
             MangaDetailViewModel(
                 mangaRepository = container.mangaRepository,
-                chapterRepository = container.chapterRepository
+                chapterRepository = container.chapterRepository,
+                categoryRepository = container.categoryRepository
             )
         }
 
@@ -72,6 +77,15 @@ object AppViewModelProvider {
                 readingProgressRepository = container.readingProgressRepository,
                 chapterPageLoader = container.chapterPageLoader,
                 sourceEngine = container.sourceEngine
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
+            SourceManagerViewModel(
+                sourceEngine = container.sourceEngine,
+                sourceRepository = container.mangaSourceRepository,
+                httpTransport = container.sourceHttpTransport
             )
         }
     }

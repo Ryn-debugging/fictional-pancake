@@ -57,7 +57,8 @@ interface MangaDao {
             (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
             COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
             COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
-            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM manga m
         WHERE m.in_library = 1
         ORDER BY last_read_at DESC, m.date_added DESC, m.id DESC
@@ -75,7 +76,8 @@ interface MangaDao {
             (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
             COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
             COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
-            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM manga m
         INNER JOIN manga_categories mc ON mc.manga_id = m.id
         WHERE m.in_library = 1 AND mc.category_id = :categoryId
@@ -94,7 +96,8 @@ interface MangaDao {
             (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
             COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
             COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
-            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM manga m
         WHERE m.in_library = 1
           AND (
@@ -123,7 +126,8 @@ interface MangaDao {
             (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
             COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
             COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
-            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM manga m
         WHERE m.id = :mangaId
         LIMIT 1
@@ -141,7 +145,8 @@ interface MangaDao {
             (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
             COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
             COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
-            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM manga m
         WHERE m.id = :mangaId
         LIMIT 1
@@ -170,7 +175,8 @@ interface MangaDao {
             (SELECT c.title FROM reading_progress rp INNER JOIN chapters c ON c.id = rp.chapter_id WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1) AS active_chapter_title,
             COALESCE((SELECT rp.current_page FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS current_page,
             COALESCE((SELECT rp.total_pages FROM reading_progress rp WHERE rp.manga_id = m.id ORDER BY rp.last_read_at DESC LIMIT 1), 0) AS total_pages,
-            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at
+            COALESCE((SELECT MAX(rp.last_read_at) FROM reading_progress rp WHERE rp.manga_id = m.id), 0) AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM manga m
         WHERE m.source_id = :sourceId
         ORDER BY m.title COLLATE NOCASE ASC, m.id ASC

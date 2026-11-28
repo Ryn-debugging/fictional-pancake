@@ -15,11 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +58,8 @@ fun SettingsScreen(
     onSelectReadingDirection: (ReadingDirection) -> Unit = {},
     onSelectReaderBackground: (ReaderBackground) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
-    onTogglePreviewShowcase: (Boolean) -> Unit = {}
+    onTogglePreviewShowcase: (Boolean) -> Unit = {},
+    onOpenSourceManager: (() -> Unit)? = null
 ) {
     Scaffold(
         modifier = modifier
@@ -187,7 +190,27 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. UI Preview Showcase Toggle (Temporary Phase 2 Demo)
+            // 3. Manga Sources Card
+            if (onOpenSourceManager != null) {
+                item {
+                    SettingsGroupCard(
+                        icon = Icons.Outlined.Dns,
+                        title = stringResource(R.string.settings_sources_title),
+                        subtitle = stringResource(R.string.settings_sources_subtitle)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onOpenSourceManager,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_open_source_manager_button")
+                        ) {
+                            Text(text = stringResource(R.string.settings_sources_action))
+                        }
+                    }
+                }
+            }
+
+            // 4. UI Preview Showcase Toggle (Temporary Phase 2 Demo)
             item {
                 SettingsGroupCard(
                     icon = Icons.Outlined.Palette,

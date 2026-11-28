@@ -19,26 +19,36 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.LibraryAddCheck
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +67,7 @@ import com.mangaflow.app.core.designsystem.component.ReadingProgressBar
 import com.mangaflow.app.core.designsystem.component.ReadingStatusBadge
 import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
+import com.mangaflow.app.domain.model.Category
 import com.mangaflow.app.domain.model.ChapterItem
 import com.mangaflow.app.domain.model.MangaItem
 import com.mangaflow.app.domain.model.ReadingStatus
@@ -68,7 +79,9 @@ import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
  */
 data class MangaDetailUiModel(
     val manga: MangaItem,
-    val chapters: List<ChapterItem>
+    val chapters: List<ChapterItem>,
+    val availableCategories: List<Category> = emptyList(),
+    val assignedCategoryIds: Set<Long> = emptySet()
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -80,13 +93,34 @@ fun MangaDetailScreen(
     modifier: Modifier = Modifier,
     loadState: UiLoadState<MangaDetailUiModel>? = null,
     onToggleFavorite: ((Boolean) -> Unit)? = null,
+    onToggleInLibrary: ((Boolean) -> Unit)? = null,
     onSelectReadingStatus: ((ReadingStatus) -> Unit)? = null,
+    onSaveCategories: ((Set<Long>) -> Unit)? = null,
+    onCreateAndAssignCategory: ((name: String, currentIds: Set<Long>) -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
     val resolvedLoadState = loadState ?: UiLoadState.Success(defaultDetailForId(mangaId))
 
     var isFavoriteOverride by rememberSaveable(mangaId) { mutableStateOf<Boolean?>(null) }
+    var inLibraryOverride by rememberSaveable(mangaId) { mutableStateOf<Boolean?>(null) }
     var statusOverride by rememberSaveable(mangaId) { mutableStateOf<ReadingStatus?>(null) }
+    var showCategoriesDialog by rememberSaveable(mangaId) { mutableStateOf(false) }
+
+    if (showCategoriesDialog && resolvedLoadState is UiLoadState.Success) {
+        val detail = resolvedLoadState.data
+        AssignCategoriesDialog(
+            availableCategories = detail.availableCategories,
+            assignedIds = detail.assignedCategoryIds,
+            onSave = { selectedIds ->
+                onSaveCategories?.invoke(selectedIds)
+                showCategoriesDialog = false
+            },
+            onCreateCategory = { name, currentIds ->
+                onCreateAndAssignCategory?.invoke(name, currentIds)
+            },
+            onDismiss = { showCategoriesDialog = false }
+        )
+    }
 
     Scaffold(
         modifier = modifier
@@ -193,6 +227,11 @@ fun MangaDetailScreen(
                     } else {
                         statusOverride ?: detail.manga.status
                     }
+                    val activeInLibrary = if (onToggleInLibrary != null) {
+                        detail.manga.inLibrary
+                    } else {
+                        inLibraryOverride ?: detail.manga.inLibrary
+                    }
                     val firstChapterId = detail.chapters.firstOrNull()?.id ?: 1L
 
                     LazyColumn(
@@ -235,6 +274,12 @@ fun MangaDetailScreen(
                                     )
 
                                     Text(
+                                        text = detail.manga.sourceName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+
+                                    Text(
                                         text = "Manga ID: ${detail.manga.id}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
@@ -244,25 +289,85 @@ fun MangaDetailScreen(
                         }
 
                         item {
-                            Button(
-                                onClick = { onOpenChapter(detail.manga.id, firstChapterId) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("detail_open_reader_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (detail.manga.readChapters > 0) {
-                                        "Continue Reading"
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = { onOpenChapter(detail.manga.id, firstChapterId) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("detail_open_reader_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (detail.manga.readChapters > 0) {
+                                            "Continue Reading"
+                                        } else {
+                                            "Start Reading"
+                                        }
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (activeInLibrary) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                inLibraryOverride = false
+                                                onToggleInLibrary?.invoke(false)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("detail_toggle_library_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.LibraryAddCheck,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = "In Library")
+                                        }
                                     } else {
-                                        "Start Reading"
+                                        FilledTonalButton(
+                                            onClick = {
+                                                inLibraryOverride = true
+                                                onToggleInLibrary?.invoke(true)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("detail_toggle_library_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.LibraryAdd,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = "Add to Library")
+                                        }
                                     }
-                                )
+
+                                    if (onSaveCategories != null || onCreateAndAssignCategory != null) {
+                                        OutlinedButton(
+                                            onClick = { showCategoriesDialog = true },
+                                            modifier = Modifier.testTag("detail_manage_categories_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Outlined.Label,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(text = "Categories")
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -351,6 +456,104 @@ fun MangaDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AssignCategoriesDialog(
+    availableCategories: List<Category>,
+    assignedIds: Set<Long>,
+    onSave: (Set<Long>) -> Unit,
+    onCreateCategory: (String, Set<Long>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedIds by remember(assignedIds) { mutableStateOf(assignedIds) }
+    var newCategoryName by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("detail_categories_dialog"),
+        title = { Text(text = "Assign Categories") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newCategoryName,
+                        onValueChange = { newCategoryName = it },
+                        label = { Text(text = "New category") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("detail_new_category_input")
+                    )
+                    Button(
+                        onClick = {
+                            val trimmed = newCategoryName.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onCreateCategory(trimmed, selectedIds)
+                                newCategoryName = ""
+                            }
+                        },
+                        enabled = newCategoryName.trim().isNotEmpty(),
+                        modifier = Modifier.testTag("detail_create_category_button")
+                    ) {
+                        Text(text = "Add")
+                    }
+                }
+
+                if (availableCategories.isEmpty()) {
+                    Text(
+                        text = "Create a category above to organize this manga.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    availableCategories.forEach { category ->
+                        val isChecked = category.id in selectedIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("detail_category_option_${category.name.lowercase()}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { checked ->
+                                    selectedIds = if (checked) {
+                                        selectedIds + category.id
+                                    } else {
+                                        selectedIds - category.id
+                                    }
+                                }
+                            )
+                            Text(
+                                text = category.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(selectedIds) },
+                modifier = Modifier.testTag("detail_categories_save_button")
+            ) {
+                Text(text = "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        }
+    )
 }
 
 @Composable

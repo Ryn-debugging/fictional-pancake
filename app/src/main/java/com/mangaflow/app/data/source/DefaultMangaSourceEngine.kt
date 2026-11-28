@@ -332,7 +332,7 @@ class DefaultMangaSourceEngine(
                 publicUri = details.coverUrl,
                 formatLabel = formatLabel,
                 coverPaletteIndex = existingManga?.coverPaletteIndex ?: abs(details.title.hashCode()) % 6,
-                inLibrary = addToLibrary || existingManga != null,
+                inLibrary = addToLibrary || (existingManga?.inLibrary == true),
                 readingStatus = existingManga?.status ?: ReadingStatus.PLAN_TO_READ,
                 isFavorite = existingManga?.isFavorite ?: false,
                 timestampMillis = now

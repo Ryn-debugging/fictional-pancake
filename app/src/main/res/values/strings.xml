@@ -33,6 +33,12 @@
     <string name="search_empty_library_title">Nothing Indexed Yet</string>
     <string name="search_empty_library_subtitle">Once local manga or comic archives are imported into your Library, you can filter them instantly here.</string>
     <string name="search_no_results_title">No Results Found</string>
+    <string name="search_source_manager">Source Manager</string>
+
+    <!-- Source Manager -->
+    <string name="nav_source_manager">Manga Sources</string>
+    <string name="source_manager_empty_title">No Sources Registered</string>
+    <string name="source_manager_empty_subtitle">Built-in Local Storage or authorized JSON catalog sources will appear here once registered.</string>
 
     <!-- History -->
     <string name="history_empty_title">No Reading Activity Yet</string>
@@ -46,8 +52,11 @@
     <string name="theme_mode_system">System</string>
     <string name="settings_reader_section_title">Reader Defaults</string>
     <string name="settings_reader_section_subtitle">Configure preferred page layout, direction, and canvas tone.</string>
+    <string name="settings_sources_title">Manga Sources</string>
+    <string name="settings_sources_subtitle">Manage Local Storage and authorized JSON catalog connectors.</string>
+    <string name="settings_sources_action">Manage Sources</string>
     <string name="settings_showcase_title">UI Preview Showcase</string>
     <string name="settings_showcase_subtitle">Temporarily populate screens with sample preview cards to inspect Phase 2 layouts.</string>
     <string name="settings_about_title">About MangaFlow</string>
-    <string name="settings_about_body">Offline-first native Android manga and comic reader. Local storage only — no accounts, tracking, or unauthorized sources.</string>
+    <string name="settings_about_body">Offline-first native Android manga and comic reader. Local storage and explicitly authorized JSON catalogs only — no unauthorized scraping or tracking.</string>
 </resources>

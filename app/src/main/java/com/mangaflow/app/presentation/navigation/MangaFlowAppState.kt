@@ -44,7 +44,8 @@ class MangaFlowAppState(
             val destination = currentDestination ?: return true
             val isFullScreenRoute = destination.hasRoute<MangaDetailRoute>() ||
                 destination.hasRoute<ReaderRoute>() ||
-                destination.hasRoute<HistoryRoute>()
+                destination.hasRoute<HistoryRoute>() ||
+                destination.hasRoute<SourceManagerRoute>()
             return !isFullScreenRoute
         }
 
@@ -60,6 +61,12 @@ class MangaFlowAppState(
 
     fun navigateToHistory() {
         navController.navigate(HistoryRoute) {
+            launchSingleTop = true
+        }
+    }
+
+    fun navigateToSourceManager() {
+        navController.navigate(SourceManagerRoute) {
             launchSingleTop = true
         }
     }

@@ -130,3 +130,28 @@ Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --con
   - `Phase6SourceEngineTest` (`6 / 6` passed): Verified `LOCAL` + multi-connector registration/unregistration synced with Room, full authorized remote search/details/chapters/Room-cache/`ReaderViewModel` page flow, `LOCAL` connector search/streaming, timeout/network/`401`/`503`/disabled `SourceError` handling, malformed/incomplete JSON `InvalidPayload` resilience, and full multi-source isolation across `LOCAL`, `OPEN_COMICS_EN`, and `OPEN_COMICS_ID` sharing identical `sourceMangaKey = "manga-001"`.
   - Phase 1–5 Regression Suites (`42 / 42` passed): `LocalImportIntegrationTest` (`6/6`), `Phase5ReaderEngineTest` (`3/3`), `Phase5ReaderErrorStateTest` (`1/1`), `FileFormatAndMetadataUnitTest` (`3/3`), `Phase4EndToEndUiTest` (`1/1`), `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phase 7 — Search, Filter & Source Manager (2026-11-28)
+
+### Implementation Details
+1. **Persistent Search History & Domain Extensions (`versionCode = 7`, `versionName = "0.7.0"`):**
+   - Defined `SearchHistoryRepository` and implemented `FileSearchHistoryRepository` (atomic JSON file storage under `filesDir` with case-insensitive deduplication and most-recent-first ordering), wired into `DefaultAppContainer`.
+   - Extended `MangaItem` and Room projections (`DatabaseProjections.kt`, `MangaDao.kt`, `ReadingProgressDao.kt`, `DatabaseMappers.kt`) with `sourceName` (resolved from `manga_sources`), `inLibrary`, `dateAddedMillis`, and `lastReadAtMillis`.
+   - Updated `LibrarySortOption` (`TITLE`, `LAST_READ`, `DATE_ADDED`, `UNREAD_COUNT`, `PROGRESS_DESC`) with shared deterministic `MangaSortComparator`.
+2. **Unified Search, Suggestions, Categories & Library Addition (`SearchViewModel`, `SearchScreen`, `LibraryScreen`, `MangaDetailScreen`):**
+   - Upgraded `SearchViewModel` and `SearchScreen` to run instant local Room filtering alongside debounced/submitted multi-source `AUTHORIZED_REMOTE` catalog search, non-fatal per-source warning banners, `Recent Searches` chips + `"Clear History"`, practical title/author/category suggestions, Source & Category & Status & Favorites filter chips, Sort menu, and `"Add to Library"` / `"In Library"` actions.
+   - Updated `DefaultMangaSourceEngine.fetchAndCacheMangaDetails` to honor `addToLibrary = false` for non-library preview inspections and added `"Add to Library"` / `"In Library"` toggle + custom category assignment in `MangaDetailScreen` / `MangaDetailViewModel`, plus custom category management & filtering in `LibraryScreen` / `LibraryViewModel`.
+3. **Source Manager & Navigation (`SourceManagerScreen`, `SourceManagerViewModel`, `SourceManagerRoute`):**
+   - Added `@Serializable data object SourceManagerRoute` in `MangaFlowRoute`, `MangaFlowAppState.navigateToSourceManager()`, and entry points in `SearchScreen` (`search_open_source_manager_button`) and `SettingsScreen` (`settings_open_source_manager_button`).
+   - Implemented `SourceManagerScreen` displaying registered sources, enable/disable switches, live health status badges (`AVAILABLE`, `OFFLINE`, `TIMEOUT`, `DISABLED`, `UNAUTHORIZED`, `ERROR`), `"Check Status"` / `"Refresh All"` actions, and an `"Add Authorized JSON Source"` registration dialog.
+
+### Build, Test & Lint Verification Results
+Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --console=plain`:
+- **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL` (`app/build/outputs/apk/debug/app-debug.apk`, `19 MB`, `versionCode = 7`, `versionName = "0.7.0"`).
+- **Unit, Integration, Room SQLite & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **54 / 54 passed** (`0` failures, `0` errors, `0` skipped):
+  - `Phase7SearchAndSourceManagerUnitTest` (`5 / 5` passed): Verified local search (title/author/category), remote catalog search & add to unified library (`LibraryViewModel` + `MangaDetailViewModel`), source & category filtering + category creation/assignment + deterministic sort options (`TITLE`, `DATE_ADDED`, `LAST_READ`, `UNREAD_COUNT`), persistent search history across restarts, and disabled-source exclusion.
+  - `Phase7SearchAndSourceManagerUiTest` (`1 / 1` passed): Verified Robolectric Compose end-to-end flow searching remote catalog, adding to unified library, verifying persisted search history chip, navigating from `SearchScreen` to `SourceManagerScreen`, checking source availability (`AVAILABLE`), toggling source switch (`DISABLED`), and confirming added manga in `LibraryScreen`.
+  - Phase 1–6 Regression Suites (`48 / 48` passed): `Phase6SourceEngineTest` (`6/6`), `LocalImportIntegrationTest` (`6/6`), `Phase5ReaderEngineTest` (`3/3`), `Phase5ReaderErrorStateTest` (`1/1`), `FileFormatAndMetadataUnitTest` (`3/3`), `Phase4EndToEndUiTest` (`1/1`), `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
+- **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).

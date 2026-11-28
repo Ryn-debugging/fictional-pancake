@@ -25,6 +25,7 @@ import com.mangaflow.app.presentation.history.HistoryViewModel
 import com.mangaflow.app.presentation.home.HomeDashboardData
 import com.mangaflow.app.presentation.home.HomeScreen
 import com.mangaflow.app.presentation.home.HomeViewModel
+import com.mangaflow.app.presentation.library.ImportUiStatus
 import com.mangaflow.app.presentation.library.LibraryScreen
 import com.mangaflow.app.presentation.library.LibraryViewModel
 import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
@@ -33,6 +34,9 @@ import com.mangaflow.app.presentation.reader.ReaderViewModel
 import com.mangaflow.app.presentation.search.SearchScreen
 import com.mangaflow.app.presentation.search.SearchViewModel
 import com.mangaflow.app.presentation.settings.SettingsScreen
+import com.mangaflow.app.presentation.sourcemanager.SourceManagerScreen
+import com.mangaflow.app.presentation.sourcemanager.SourceManagerUiState
+import com.mangaflow.app.presentation.sourcemanager.SourceManagerViewModel
 
 /**
  * Central Compose [NavHost] wiring all type-safe [MangaFlowRoute] destinations
@@ -110,11 +114,17 @@ fun MangaFlowNavHost(
             } else {
                 UiLoadState.Success(emptyList())
             }
+            val categories = if (libraryVm != null) {
+                val cats by libraryVm.categories.collectAsStateWithLifecycle()
+                cats
+            } else {
+                emptyList()
+            }
             val importStatus = if (libraryVm != null) {
                 val status by libraryVm.importStatus.collectAsStateWithLifecycle()
                 status
             } else {
-                com.mangaflow.app.presentation.library.ImportUiStatus.Idle
+                ImportUiStatus.Idle
             }
 
             val effectiveState = if (isPreviewShowcaseEnabled &&
@@ -131,6 +141,9 @@ fun MangaFlowNavHost(
                 onImportDocuments = libraryVm?.let { vm -> vm::importDocuments },
                 onImportFolderTree = libraryVm?.let { vm -> vm::importFolderTree },
                 onDismissImportStatus = libraryVm?.let { vm -> vm::dismissImportStatus } ?: {},
+                categories = categories,
+                onCreateCategory = libraryVm?.let { vm -> vm::createCategory },
+                onDeleteCategory = libraryVm?.let { vm -> vm::deleteCategory },
                 onOpenSearch = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
                 },
@@ -139,26 +152,91 @@ fun MangaFlowNavHost(
         }
 
         composable<SearchRoute> {
-            val dbLoadState = if (hasAppContainer) {
-                val vm: SearchViewModel = viewModel(factory = AppViewModelProvider.Factory)
-                val state by vm.catalogState.collectAsStateWithLifecycle()
-                state
+            val searchVm = if (hasAppContainer) {
+                viewModel<SearchViewModel>(factory = AppViewModelProvider.Factory)
             } else {
-                UiLoadState.Success(emptyList())
+                null
             }
 
-            val effectiveState = if (isPreviewShowcaseEnabled &&
-                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
-            ) {
-                UiLoadState.Success(MangaFlowPreviewData.sampleMangaList)
+            if (searchVm != null && !isPreviewShowcaseEnabled) {
+                val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
+                SearchScreen(
+                    searchUiState = searchUiState,
+                    onQueryChange = searchVm::onQueryChanged,
+                    onSubmitSearch = { searchVm.submitSearch() },
+                    onSelectRecentQuery = searchVm::selectRecentQuery,
+                    onRemoveHistoryQuery = searchVm::removeHistoryQuery,
+                    onClearHistory = searchVm::clearSearchHistory,
+                    onSelectSuggestion = searchVm::selectSuggestion,
+                    onSelectSourceFilter = searchVm::selectSourceFilter,
+                    onSelectCategoryFilter = searchVm::selectCategoryFilter,
+                    onSelectStatusFilter = searchVm::selectStatusFilter,
+                    onToggleFavoritesFilter = searchVm::toggleFavoritesFilter,
+                    onClearStatusAndFavorites = searchVm::clearStatusAndFavorites,
+                    onSelectSortOption = searchVm::selectSortOption,
+                    onResetAllFilters = searchVm::resetAllFilters,
+                    onAddRemoteToLibrary = { sId, sKey ->
+                        searchVm.addRemoteMangaToLibrary(sId, sKey)
+                    },
+                    onOpenRemoteMangaDetail = { sId, sKey ->
+                        searchVm.openRemoteMangaDetail(sId, sKey) { mangaId ->
+                            appState.navigateToMangaDetail(mangaId)
+                        }
+                    },
+                    onOpenSourceManager = appState::navigateToSourceManager,
+                    onDismissActionMessage = searchVm::dismissActionMessage,
+                    onOpenMangaDetail = appState::navigateToMangaDetail
+                )
+            } else if (searchVm != null) {
+                val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
+                val isEmptyDb = (searchUiState as? UiLoadState.Success)?.data?.totalLibraryCount == 0
+                if (isEmptyDb) {
+                    SearchScreen(
+                        loadState = UiLoadState.Success(MangaFlowPreviewData.sampleMangaList),
+                        onOpenSourceManager = appState::navigateToSourceManager,
+                        onOpenMangaDetail = appState::navigateToMangaDetail
+                    )
+                } else {
+                    SearchScreen(
+                        searchUiState = searchUiState,
+                        onQueryChange = searchVm::onQueryChanged,
+                        onSubmitSearch = { searchVm.submitSearch() },
+                        onSelectRecentQuery = searchVm::selectRecentQuery,
+                        onRemoveHistoryQuery = searchVm::removeHistoryQuery,
+                        onClearHistory = searchVm::clearSearchHistory,
+                        onSelectSuggestion = searchVm::selectSuggestion,
+                        onSelectSourceFilter = searchVm::selectSourceFilter,
+                        onSelectCategoryFilter = searchVm::selectCategoryFilter,
+                        onSelectStatusFilter = searchVm::selectStatusFilter,
+                        onToggleFavoritesFilter = searchVm::toggleFavoritesFilter,
+                        onClearStatusAndFavorites = searchVm::clearStatusAndFavorites,
+                        onSelectSortOption = searchVm::selectSortOption,
+                        onResetAllFilters = searchVm::resetAllFilters,
+                        onAddRemoteToLibrary = { sId, sKey ->
+                            searchVm.addRemoteMangaToLibrary(sId, sKey)
+                        },
+                        onOpenRemoteMangaDetail = { sId, sKey ->
+                            searchVm.openRemoteMangaDetail(sId, sKey) { mangaId ->
+                                appState.navigateToMangaDetail(mangaId)
+                            }
+                        },
+                        onOpenSourceManager = appState::navigateToSourceManager,
+                        onDismissActionMessage = searchVm::dismissActionMessage,
+                        onOpenMangaDetail = appState::navigateToMangaDetail
+                    )
+                }
             } else {
-                dbLoadState
+                val previewCatalog = if (isPreviewShowcaseEnabled) {
+                    MangaFlowPreviewData.sampleMangaList
+                } else {
+                    emptyList()
+                }
+                SearchScreen(
+                    loadState = UiLoadState.Success(previewCatalog),
+                    onOpenSourceManager = appState::navigateToSourceManager,
+                    onOpenMangaDetail = appState::navigateToMangaDetail
+                )
             }
-
-            SearchScreen(
-                loadState = effectiveState,
-                onOpenMangaDetail = appState::navigateToMangaDetail
-            )
         }
 
         composable<SettingsRoute> {
@@ -170,7 +248,42 @@ fun MangaFlowNavHost(
                 onSelectReadingDirection = onSelectReadingDirection,
                 onSelectReaderBackground = onSelectReaderBackground,
                 isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
-                onTogglePreviewShowcase = onTogglePreviewShowcase
+                onTogglePreviewShowcase = onTogglePreviewShowcase,
+                onOpenSourceManager = appState::navigateToSourceManager
+            )
+        }
+
+        composable<SourceManagerRoute> {
+            val sourceVm = if (hasAppContainer) {
+                viewModel<SourceManagerViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val loadState = if (sourceVm != null) {
+                val observed by sourceVm.uiState.collectAsStateWithLifecycle()
+                observed
+            } else {
+                UiLoadState.Success(SourceManagerUiState())
+            }
+
+            SourceManagerScreen(
+                onNavigateBack = appState::navigateBack,
+                loadState = loadState,
+                onToggleSourceEnabled = { id, enabled ->
+                    sourceVm?.setSourceEnabled(id, enabled)
+                },
+                onCheckStatus = { id ->
+                    sourceVm?.checkSourceStatus(id)
+                },
+                onRefreshAll = {
+                    sourceVm?.refreshAllSources()
+                },
+                onAddCustomJsonSource = { id, name, baseUrl, lang ->
+                    sourceVm?.addAuthorizedJsonSource(id, name, baseUrl, lang) ?: false
+                },
+                onDismissBanner = {
+                    sourceVm?.dismissBanner()
+                }
             )
         }
 
@@ -226,8 +339,25 @@ fun MangaFlowNavHost(
                 } else {
                     null
                 },
+                onToggleInLibrary = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { inLib -> detailVm.setInLibrary(route.mangaId, inLib) }
+                } else {
+                    null
+                },
                 onSelectReadingStatus = if (detailVm != null && dbDetailState is UiLoadState.Success) {
                     { status -> detailVm.updateReadingStatus(route.mangaId, status) }
+                } else {
+                    null
+                },
+                onSaveCategories = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { categoryIds -> detailVm.setCategoriesForManga(route.mangaId, categoryIds) }
+                } else {
+                    null
+                },
+                onCreateAndAssignCategory = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { name, currentIds ->
+                        detailVm.createAndAssignCategory(route.mangaId, name, currentIds)
+                    }
                 } else {
                     null
                 },

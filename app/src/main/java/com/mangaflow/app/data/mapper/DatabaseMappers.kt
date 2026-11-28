@@ -94,7 +94,11 @@ fun MangaSummaryCoreRow.toUiModel(categoryNames: List<String> = emptyList()): Ma
     addedOrder = (manga.dateAdded / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
     lastReadOrder = (lastReadAt / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
     sourceId = manga.sourceId,
-    sourceMangaKey = manga.sourceMangaKey
+    sourceMangaKey = manga.sourceMangaKey,
+    sourceName = sourceName.ifBlank { manga.sourceId },
+    inLibrary = manga.inLibrary,
+    dateAddedMillis = manga.dateAdded,
+    lastReadAtMillis = lastReadAt
 )
 
 fun ChapterUpsertRequest.toEntity(): ChapterEntity = ChapterEntity(

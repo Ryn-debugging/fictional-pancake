@@ -6,6 +6,7 @@ import com.mangaflow.app.core.common.DispatcherProvider
 import com.mangaflow.app.data.importer.ThumbnailGenerator
 import com.mangaflow.app.data.local.database.MangaFlowDatabase
 import com.mangaflow.app.data.reader.LocalChapterPageLoader
+import com.mangaflow.app.data.repository.FileSearchHistoryRepository
 import com.mangaflow.app.data.repository.InMemoryThemePreferencesRepository
 import com.mangaflow.app.data.repository.RoomCategoryRepository
 import com.mangaflow.app.data.repository.RoomChapterRepository
@@ -25,9 +26,11 @@ import com.mangaflow.app.domain.repository.LocalImportRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.MangaSourceRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
+import com.mangaflow.app.domain.repository.SearchHistoryRepository
 import com.mangaflow.app.domain.repository.ThemePreferencesRepository
 import com.mangaflow.app.domain.source.MangaSourceConnector
 import com.mangaflow.app.domain.source.MangaSourceEngine
+import java.io.File
 
 /**
  * Root constructor-based dependency injection container for MangaFlow.
@@ -43,6 +46,7 @@ interface AppContainer {
     val readingProgressRepository: ReadingProgressRepository
     val categoryRepository: CategoryRepository
     val downloadRepository: DownloadRepository
+    val searchHistoryRepository: SearchHistoryRepository
     val localImportRepository: LocalImportRepository
     val chapterPageLoader: LocalChapterPageLoader
     val sourceHttpTransport: SourceHttpTransport
@@ -56,6 +60,7 @@ class DefaultAppContainer(
     context: Context,
     dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
     httpTransportOverride: SourceHttpTransport? = null,
+    searchHistoryFileOverride: File? = null,
     databaseProvider: ((Context) -> MangaFlowDatabase)? = null
 ) : AppContainer {
 
@@ -110,6 +115,14 @@ class DefaultAppContainer(
     override val downloadRepository: DownloadRepository by lazy {
         RoomDownloadRepository(
             downloadDao = database.downloadDao(),
+            dispatchers = dispatchers
+        )
+    }
+
+    override val searchHistoryRepository: SearchHistoryRepository by lazy {
+        FileSearchHistoryRepository(
+            storageFile = searchHistoryFileOverride
+                ?: File(applicationContext.filesDir, FileSearchHistoryRepository.DEFAULT_FILE_NAME),
             dispatchers = dispatchers
         )
     }

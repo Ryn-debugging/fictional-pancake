@@ -18,22 +18,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,10 +46,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,9 +78,11 @@ import com.mangaflow.app.core.designsystem.component.MangaGridCard
 import com.mangaflow.app.core.designsystem.component.MangaListRowCard
 import com.mangaflow.app.core.designsystem.component.StatusFilterChipRow
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
+import com.mangaflow.app.domain.model.Category
 import com.mangaflow.app.domain.model.LibraryLayoutMode
 import com.mangaflow.app.domain.model.LibrarySortOption
 import com.mangaflow.app.domain.model.MangaItem
+import com.mangaflow.app.domain.model.MangaSortComparator
 import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.model.ThemeMode
 import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
@@ -91,14 +99,19 @@ fun LibraryScreen(
     onImportDocuments: ((List<Uri>) -> Unit)? = null,
     onImportFolderTree: ((Uri?) -> Unit)? = null,
     onDismissImportStatus: () -> Unit = {},
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
+    categories: List<Category> = emptyList(),
+    onCreateCategory: ((String) -> Unit)? = null,
+    onDeleteCategory: ((Long) -> Unit)? = null
 ) {
     var layoutMode by rememberSaveable { mutableStateOf(initialLayoutMode) }
     var selectedStatus by rememberSaveable { mutableStateOf<ReadingStatus?>(null) }
+    var selectedCategoryName by rememberSaveable { mutableStateOf<String?>(null) }
     var onlyFavorites by rememberSaveable { mutableStateOf(false) }
     var sortOption by rememberSaveable { mutableStateOf(LibrarySortOption.LAST_READ) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showImportDialog by rememberSaveable { mutableStateOf(false) }
+    var showCategoryManagerDialog by rememberSaveable { mutableStateOf(false) }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -130,6 +143,21 @@ fun LibraryScreen(
         )
     }
 
+    if (showCategoryManagerDialog && onCreateCategory != null) {
+        LibraryCategoryManagerDialog(
+            categories = categories,
+            onCreateCategory = onCreateCategory,
+            onDeleteCategory = { id ->
+                val deleted = categories.firstOrNull { it.id == id }
+                if (deleted != null && selectedCategoryName.equals(deleted.name, ignoreCase = true)) {
+                    selectedCategoryName = null
+                }
+                onDeleteCategory?.invoke(id)
+            },
+            onDismiss = { showCategoryManagerDialog = false }
+        )
+    }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -143,6 +171,18 @@ fun LibraryScreen(
                     )
                 },
                 actions = {
+                    if (onCreateCategory != null) {
+                        IconButton(
+                            onClick = { showCategoryManagerDialog = true },
+                            modifier = Modifier.testTag("library_manage_categories_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Label,
+                                contentDescription = "Manage categories"
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = onOpenSearch,
                         modifier = Modifier.testTag("library_open_search_button")
@@ -193,7 +233,8 @@ fun LibraryScreen(
                                     onClick = {
                                         sortOption = option
                                         showSortMenu = false
-                                    }
+                                    },
+                                    modifier = Modifier.testTag("library_sort_option_${option.name.lowercase()}")
                                 )
                             }
                         }
@@ -232,13 +273,38 @@ fun LibraryScreen(
                 onSelectAll = {
                     selectedStatus = null
                     onlyFavorites = false
+                    selectedCategoryName = null
                 },
                 onToggleFavorites = { onlyFavorites = !onlyFavorites },
                 onSelectStatus = { tapped ->
                     selectedStatus = if (selectedStatus == tapped) null else tapped
                 },
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(bottom = 4.dp)
             )
+
+            if (categories.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(categories, key = { it.id }) { category ->
+                        val selected = selectedCategoryName.equals(category.name, ignoreCase = true)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                selectedCategoryName = if (selected) null else category.name
+                            },
+                            label = { Text(text = category.name) },
+                            modifier = Modifier.testTag(
+                                "library_category_chip_${category.name.lowercase()}"
+                            )
+                        )
+                    }
+                }
+            }
 
             AnimatedVisibility(visible = importStatus !is ImportUiStatus.Idle) {
                 ImportStatusBanner(
@@ -317,13 +383,24 @@ fun LibraryScreen(
                                 )
                             }
                         } else {
-                            val filtered = remember(allItems, selectedStatus, onlyFavorites, sortOption) {
+                            val filtered = remember(
+                                allItems,
+                                selectedStatus,
+                                selectedCategoryName,
+                                onlyFavorites,
+                                sortOption
+                            ) {
                                 allItems
                                     .filter { item ->
-                                        (selectedStatus == null || item.status == selectedStatus) &&
-                                            (!onlyFavorites || item.isFavorite)
+                                        val matchesStatus = selectedStatus == null || item.status == selectedStatus
+                                        val matchesFav = !onlyFavorites || item.isFavorite
+                                        val matchesCategory = selectedCategoryName == null ||
+                                            item.categories.any {
+                                                it.equals(selectedCategoryName, ignoreCase = true)
+                                            }
+                                        matchesStatus && matchesFav && matchesCategory
                                     }
-                                    .sortedWith(sortComparator(sortOption))
+                                    .sortedWith(MangaSortComparator.forOption(sortOption))
                             }
 
                             if (filtered.isEmpty()) {
@@ -342,6 +419,7 @@ fun LibraryScreen(
                                         onPrimaryAction = {
                                             selectedStatus = null
                                             onlyFavorites = false
+                                            selectedCategoryName = null
                                         }
                                     )
                                 }
@@ -514,11 +592,96 @@ private fun ImportStatusBanner(
     }
 }
 
-private fun sortComparator(option: LibrarySortOption): Comparator<MangaItem> = when (option) {
-    LibrarySortOption.LAST_READ -> compareByDescending { it.lastReadOrder }
-    LibrarySortOption.RECENTLY_ADDED -> compareByDescending { it.addedOrder }
-    LibrarySortOption.TITLE_ASC -> compareBy { it.title.lowercase() }
-    LibrarySortOption.PROGRESS_DESC -> compareByDescending { it.overallProgressFraction }
+@Composable
+private fun LibraryCategoryManagerDialog(
+    categories: List<Category>,
+    onCreateCategory: (String) -> Unit,
+    onDeleteCategory: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newCategoryName by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("library_category_manager_dialog"),
+        title = { Text(text = "Manage Categories") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newCategoryName,
+                        onValueChange = { newCategoryName = it },
+                        label = { Text(text = "New category") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("library_category_name_input")
+                    )
+                    Button(
+                        onClick = {
+                            val trimmed = newCategoryName.trim()
+                            if (trimmed.isNotEmpty()) {
+                                onCreateCategory(trimmed)
+                                newCategoryName = ""
+                            }
+                        },
+                        enabled = newCategoryName.trim().isNotEmpty(),
+                        modifier = Modifier.testTag("library_category_add_button")
+                    ) {
+                        Text(text = "Add")
+                    }
+                }
+
+                if (categories.isEmpty()) {
+                    Text(
+                        text = "No custom categories yet. Create one above to organize titles.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        categories.forEach { category ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("library_category_row_${category.name.lowercase()}"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${category.name} (${category.mangaCount})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { onDeleteCategory(category.id) },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("library_category_delete_${category.name.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete ${category.name}",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Done")
+            }
+        }
+    )
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)

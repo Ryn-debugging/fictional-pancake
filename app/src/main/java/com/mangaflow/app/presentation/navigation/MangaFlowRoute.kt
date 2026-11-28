@@ -36,6 +36,9 @@ data object SettingsRoute : MangaFlowRoute
 data object HistoryRoute : MangaFlowRoute
 
 @Serializable
+data object SourceManagerRoute : MangaFlowRoute
+
+@Serializable
 data class MangaDetailRoute(val mangaId: Long) : MangaFlowRoute
 
 @Serializable

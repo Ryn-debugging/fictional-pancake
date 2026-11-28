@@ -37,7 +37,10 @@ data class MangaSummaryCoreRow(
     val totalPages: Int,
 
     @ColumnInfo(name = "last_read_at")
-    val lastReadAt: Long
+    val lastReadAt: Long,
+
+    @ColumnInfo(name = "source_name")
+    val sourceName: String = "Local Storage"
 )
 
 /**

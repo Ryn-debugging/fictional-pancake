@@ -116,6 +116,22 @@ class LibraryViewModel(
         }
     }
 
+    private val categoryRepo: CategoryRepository = categoryRepository
+
+    fun createCategory(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            categoryRepo.createCategory(trimmed)
+        }
+    }
+
+    fun deleteCategory(categoryId: Long) {
+        viewModelScope.launch {
+            categoryRepo.deleteCategory(categoryId)
+        }
+    }
+
     fun dismissImportStatus() {
         _importStatus.value = ImportUiStatus.Idle
     }

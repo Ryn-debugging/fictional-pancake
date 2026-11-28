@@ -55,7 +55,8 @@ interface ReadingProgressDao {
             c.title AS active_chapter_title,
             rp.current_page AS current_page,
             rp.total_pages AS total_pages,
-            rp.last_read_at AS last_read_at
+            rp.last_read_at AS last_read_at,
+            COALESCE((SELECT ms.name FROM manga_sources ms WHERE ms.source_id = m.source_id LIMIT 1), m.source_id) AS source_name
         FROM reading_progress rp
         INNER JOIN chapters c ON c.id = rp.chapter_id
         INNER JOIN manga m ON m.id = rp.manga_id
