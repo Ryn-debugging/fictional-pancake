@@ -2,6 +2,16 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.0.0] — 2026-11-28
+
+### Added & Hardened
+- **Production Release Build (`versionName = "1.0.0"`, `versionCode = 100`):** Configured environment/Gradle-property keystore signing (`MANGAFLOW_KEYSTORE_*`), R8 code shrinking + resource shrinking (`app-release-unsigned.apk` `2.0 MB` alongside `app-debug.apk` `19 MB`), and hardened `proguard-rules.pro` for Room entities/projections/enums, Kotlinx Serialization routes/DTOs/backups, and Coil custom components.
+- **16-Point Application Audit & Concurrency Hardening:**
+  - Excluded `downloads/` alongside `thumbnails/` in `backup_rules.xml` and `data_extraction_rules.xml`.
+  - Updated `PersistentUserPreferencesRepository` to apply synchronous `StateFlow` mutations prior to mutex-serialized disk writes for zero-latency UI updates under heavy I/O load.
+- **Final QA & Responsive Viewport Test Suite (`Phase9FinalQaAuditTest`):** Added 120-manga / 360-chapter scale + statistics + full backup/restore stress test, cold app restart end-to-end persistence test, and compact (`360x640`) + wide tablet (`840x600`) viewport Compose UI tests (**66/66** total tests passing, `0` lint issues).
+- **Release Documentation:** Added `FINAL_TEST_REPORT.md`, `RELEASE_NOTES.md`, and `phase9_checklist.md`.
+
 ## [0.8.0-phase8] — 2026-11-28
 
 ### Added

@@ -107,3 +107,11 @@ Exported schema JSON files are version-controlled under `app/schemas/com.mangafl
 
 - `DefaultAppContainer` lazily initializes `MangaFlowDatabase`, `PersistentUserPreferencesRepository`, all 6 Room repositories, `FileSearchHistoryRepository`, `ThumbnailGenerator`, `SafLocalImportRepository`, `LocalChapterPageLoader`, `SourceHttpTransport`, `DefaultMangaSourceEngine` (pre-registered with `LocalMangaSourceConnector`), `DefaultOfflineDownloadManager`, and `DefaultBackupRestoreRepository` onto `DispatcherProvider.io`.
 - `AppViewModelProvider.Factory` injects domain contracts into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `SourceManagerRoute`, `DownloadsRoute`, `StatisticsRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)`.
+
+---
+
+## 9. Release Pipeline, R8 Shrinking & Cloud Auto-Backup Rules (Phase 9)
+
+- **R8 & Resource Shrinking (`app/build.gradle.kts`, `app/proguard-rules.pro`):** Release builds (`versionName = "1.0.0"`, `versionCode = 100`) enable `isMinifyEnabled = true` and `isShrinkResources = true` (~`2.0 MB` release APK vs `19 MB` debug APK), preserving Kotlinx Serialization `@Serializable` route/backup/catalog serializers, Room entities/projections/enums, and Coil custom image pipeline components.
+- **Keystore Signing Support:** Automatically binds a `release` signing config when `MANGAFLOW_KEYSTORE_PATH`, `MANGAFLOW_KEYSTORE_PASSWORD`, `MANGAFLOW_KEY_ALIAS`, and `MANGAFLOW_KEY_PASSWORD` are supplied via environment variables or Gradle properties.
+- **Android Cloud Backup Hygiene (`backup_rules.xml`, `data_extraction_rules.xml`):** Includes the Room SQLite database and lightweight JSON preference/history files while excluding `thumbnails/` and `downloads/` directories so regenerable image caches never bloat cloud backups or device transfers.

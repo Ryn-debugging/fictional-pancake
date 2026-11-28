@@ -15,8 +15,8 @@ android {
         applicationId = "com.mangaflow.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 100
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -24,10 +24,35 @@ android {
         }
     }
 
+    val releaseKeystorePath = providers.environmentVariable("MANGAFLOW_KEYSTORE_PATH")
+        .orElse(providers.gradleProperty("MANGAFLOW_KEYSTORE_PATH"))
+        .orNull
+    val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = providers.environmentVariable("MANGAFLOW_KEYSTORE_PASSWORD")
+                    .orElse(providers.gradleProperty("MANGAFLOW_KEYSTORE_PASSWORD"))
+                    .orNull
+                keyAlias = providers.environmentVariable("MANGAFLOW_KEY_ALIAS")
+                    .orElse(providers.gradleProperty("MANGAFLOW_KEY_ALIAS"))
+                    .orNull
+                keyPassword = providers.environmentVariable("MANGAFLOW_KEY_PASSWORD")
+                    .orElse(providers.gradleProperty("MANGAFLOW_KEY_PASSWORD"))
+                    .orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

@@ -68,49 +68,34 @@ class PersistentUserPreferencesRepository(
     override val readerPreferences: StateFlow<ReaderPreferences> = _readerPreferences.asStateFlow()
 
     override suspend fun setThemeMode(mode: ThemeMode) {
-        withContext(dispatchers.io) {
-            writeMutex.withLock {
-                _themeMode.value = mode
-                persistLocked(mode, _readerPreferences.value)
-            }
-        }
+        _themeMode.value = mode
+        flushLatestSnapshot()
     }
 
     override suspend fun setReaderPreferences(preferences: ReaderPreferences) {
-        withContext(dispatchers.io) {
-            writeMutex.withLock {
-                _readerPreferences.value = preferences
-                persistLocked(_themeMode.value, preferences)
-            }
-        }
+        _readerPreferences.value = preferences
+        flushLatestSnapshot()
     }
 
     override suspend fun setDefaultReaderMode(mode: ReaderMode) {
-        withContext(dispatchers.io) {
-            writeMutex.withLock {
-                val updated = _readerPreferences.value.copy(defaultMode = mode)
-                _readerPreferences.value = updated
-                persistLocked(_themeMode.value, updated)
-            }
-        }
+        _readerPreferences.value = _readerPreferences.value.copy(defaultMode = mode)
+        flushLatestSnapshot()
     }
 
     override suspend fun setReadingDirection(direction: ReadingDirection) {
-        withContext(dispatchers.io) {
-            writeMutex.withLock {
-                val updated = _readerPreferences.value.copy(readingDirection = direction)
-                _readerPreferences.value = updated
-                persistLocked(_themeMode.value, updated)
-            }
-        }
+        _readerPreferences.value = _readerPreferences.value.copy(readingDirection = direction)
+        flushLatestSnapshot()
     }
 
     override suspend fun setReaderBackground(background: ReaderBackground) {
+        _readerPreferences.value = _readerPreferences.value.copy(background = background)
+        flushLatestSnapshot()
+    }
+
+    private suspend fun flushLatestSnapshot() {
         withContext(dispatchers.io) {
             writeMutex.withLock {
-                val updated = _readerPreferences.value.copy(background = background)
-                _readerPreferences.value = updated
-                persistLocked(_themeMode.value, updated)
+                persistLocked(_themeMode.value, _readerPreferences.value)
             }
         }
     }

@@ -182,3 +182,26 @@ Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --con
   - `Phase8UiNavigationAndScreensTest` (`1 / 1` passed): Verified Robolectric Compose UI navigation across `HomeScreen -> StatisticsScreen`, `LibraryScreen -> MangaDetailScreen` offline chapter download (`detail_chapter_download_${chapterId}` -> `Saved offline`), and `SettingsScreen` Backup/Storage cards -> `DownloadsScreen`.
   - Phase 1–7 Regression Suites (`54 / 54` passed).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phase 9 — Final Testing & Release APK (2026-11-28)
+
+### Implementation & Audit Details
+1. **16-Point Full Application Audit & Hardening (`versionName = "1.0.0"`, `versionCode = 100`):**
+   - Audited architecture layers, `MangaFlowDatabase` v2 + `MIGRATION_1_2`, repositories, all 11 ViewModels, type-safe navigation, SAF local import (`.cbz`/`.zip`/images/folders), Reader Engine, modular Source Engine, Unified Search & Source Manager, Offline Downloads, Non-Destructive Backup/Restore, memory bounds, permissions, and UI consistency.
+   - Updated `PersistentUserPreferencesRepository` for immediate synchronous `StateFlow` updates followed by mutex-serialized disk persistence.
+   - Excluded `downloads/` alongside `thumbnails/` in `backup_rules.xml` and `data_extraction_rules.xml`.
+   - Configured `versionCode = 100`, `versionName = "1.0.0"`, optional `MANGAFLOW_KEYSTORE_*` release signing in `app/build.gradle.kts`, and hardened `app/proguard-rules.pro` for Room, Kotlinx Serialization, and Coil.
+2. **Final QA & Scale Verification (`Phase9FinalQaAuditTest.kt`):**
+   - Added `Phase9FinalQaAuditUnitTest` (`2/2` passed: 120-manga / 360-chapter scale + statistics + full backup/restore round-trip, and cold restart survival across Room + preferences + search history + `.zip` import + reading progress).
+   - Added `Phase9ResponsiveViewportUiTest` (`2/2` passed: `360x640` compact phone and `840x600` landscape tablet viewports).
+   - Prepared `FINAL_TEST_REPORT.md`, `RELEASE_NOTES.md`, and `phase9_checklist.md`.
+
+### Final Clean Build, APK Badging, Test & Lint Verification
+Executed sequentially from a clean workspace (`./gradlew clean && ./gradlew assembleDebug && ./gradlew testDebugUnitTest && ./gradlew lintDebug && ./gradlew assembleRelease`):
+- **Clean (`:app:clean`):** `BUILD SUCCESSFUL`
+- **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL` — `app/build/outputs/apk/debug/app-debug.apk` (`19,091,766` bytes / `19 MB`), verified via `aapt2 dump badging`: `package: name='com.mangaflow.app' versionCode='100' versionName='1.0.0' minSdkVersion='26' targetSdkVersion='35' compileSdkVersion='35'`.
+- **Release APK (`:app:assembleRelease` with R8 Minification & Resource Shrinking):** `BUILD SUCCESSFUL` — `app/build/outputs/apk/release/app-release-unsigned.apk` (`2,036,445` bytes / `2.0 MB`), verified via `aapt2 dump badging`: `package: name='com.mangaflow.app' versionCode='100' versionName='1.0.0' minSdkVersion='26' targetSdkVersion='35' compileSdkVersion='35'`.
+- **Unit, Room SQLite, Scale & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **66 / 66 passed** (`0` failures, `0` errors, `0` skipped across 19 test suites).
+- **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
