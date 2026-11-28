@@ -76,25 +76,68 @@ class RoomReadingProgressRepository(
         timestampMillis: Long
     ) {
         withContext(dispatchers.io) {
-            val safeTotal = totalPages.coerceAtLeast(1)
-            val targetPage = if (completed) safeTotal else 0
-            progressDao.saveProgress(
-                ReadingProgressEntity(
-                    mangaId = mangaId,
-                    chapterId = chapterId,
-                    currentPage = targetPage,
-                    totalPages = safeTotal,
-                    scrollOffset = 0,
-                    isCompleted = completed,
-                    lastReadAt = timestampMillis
+            if (!completed) {
+                progressDao.deleteByChapterId(chapterId)
+            } else {
+                val safeTotal = totalPages.coerceAtLeast(1)
+                progressDao.saveProgress(
+                    ReadingProgressEntity(
+                        mangaId = mangaId,
+                        chapterId = chapterId,
+                        currentPage = safeTotal,
+                        totalPages = safeTotal,
+                        scrollOffset = 0,
+                        isCompleted = true,
+                        lastReadAt = timestampMillis
+                    )
                 )
-            )
+            }
+        }
+    }
+
+    override suspend fun markChaptersCompleted(
+        mangaId: Long,
+        chapterTotals: Map<Long, Int>,
+        completed: Boolean,
+        timestampMillis: Long
+    ) {
+        if (chapterTotals.isEmpty()) return
+        withContext(dispatchers.io) {
+            if (!completed) {
+                progressDao.deleteByChapterIds(chapterTotals.keys.toList())
+            } else {
+                val entities = chapterTotals.entries.map { (chapterId, total) ->
+                    val safeTotal = total.coerceAtLeast(1)
+                    ReadingProgressEntity(
+                        mangaId = mangaId,
+                        chapterId = chapterId,
+                        currentPage = safeTotal,
+                        totalPages = safeTotal,
+                        scrollOffset = 0,
+                        isCompleted = true,
+                        lastReadAt = timestampMillis
+                    )
+                }
+                progressDao.saveProgressBatch(entities)
+            }
+        }
+    }
+
+    override suspend fun clearHistoryForChapter(chapterId: Long) {
+        withContext(dispatchers.io) {
+            progressDao.deleteByChapterId(chapterId)
         }
     }
 
     override suspend fun clearHistoryForManga(mangaId: Long) {
         withContext(dispatchers.io) {
             progressDao.deleteForManga(mangaId)
+        }
+    }
+
+    override suspend fun clearAllHistory() {
+        withContext(dispatchers.io) {
+            progressDao.deleteAll()
         }
     }
 }

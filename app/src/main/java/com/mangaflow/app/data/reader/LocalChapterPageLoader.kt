@@ -4,11 +4,12 @@ import android.content.Context
 import android.net.Uri
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.core.util.FileFormatValidator
 import com.mangaflow.app.core.util.NaturalOrderComparator
 import com.mangaflow.app.data.download.DefaultOfflineDownloadManager
 import com.mangaflow.app.data.image.CbzPageFetcher
-import com.mangaflow.app.data.importer.CbzArchiveInspector
+import com.mangaflow.app.data.importer.CbzRandomAccess
 import com.mangaflow.app.data.importer.SafDocumentScanner
 import com.mangaflow.app.domain.model.ChapterItem
 import com.mangaflow.app.domain.model.ChapterSourceFormat
@@ -17,19 +18,21 @@ import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.ReaderPageSource
 import com.mangaflow.app.domain.repository.DownloadRepository
 import com.mangaflow.app.domain.source.MangaSourceEngine
+import java.io.File
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /**
  * Resolves ordered [ReaderPageSource] descriptors for locally imported chapters
- * (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`), checks completed offline downloads first,
- * and delegates `REMOTE` chapters to [MangaSourceEngine] without loading page bitmaps eagerly into RAM.
+ * (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`), checks completed offline downloads within the sandbox
+ * first, and validates `REMOTE` page URLs via [UrlSecurityPolicy] without eagerly decoding bitmaps.
  */
 class LocalChapterPageLoader(
     private val context: Context,
     private val dispatchers: DispatcherProvider,
     private val sourceEngineProvider: (() -> MangaSourceEngine)? = null,
-    private val downloadRepository: DownloadRepository? = null
+    private val downloadRepository: DownloadRepository? = null,
+    private val downloadsRootDir: File = File(context.filesDir, "downloads")
 ) {
 
     suspend fun loadPages(
@@ -60,6 +63,9 @@ class LocalChapterPageLoader(
         if (download.status != DownloadStatus.COMPLETED) return null
         val uriStr = download.destinationUri?.takeIf { it.isNotBlank() } ?: return null
         val dir = DefaultOfflineDownloadManager.uriToFile(uriStr) ?: return null
+        if (!UrlSecurityPolicy.isFileInsideDirectory(dir, downloadsRootDir)) {
+            return null
+        }
         val pageFiles = DefaultOfflineDownloadManager.listValidPageFiles(dir)
         if (pageFiles.isEmpty()) return null
         return pageFiles.map { file ->
@@ -77,26 +83,46 @@ class LocalChapterPageLoader(
         if (chapterKey.isBlank()) {
             return AppResult.Error("Remote chapter source key is missing")
         }
+        val config = runCatching { engine.getConfiguration(sourceId) }.getOrNull()
+        val allowLocalHttp = config?.allowLocalCleartextHttp ?: false
+
         return when (val pagesResult = engine.getChapterPages(sourceId = sourceId, sourceChapterKey = chapterKey)) {
             is AppResult.Error -> pagesResult
-            is AppResult.Success -> AppResult.Success(
-                pagesResult.data
-                    .sortedBy { it.index }
-                    .map { page -> ReaderPageSource.DirectUri(page.imageUrlOrUri) }
-            )
+            is AppResult.Success -> {
+                val validatedSources = ArrayList<ReaderPageSource>(pagesResult.data.size)
+                for (page in pagesResult.data.sortedBy { it.index }) {
+                    when (
+                        val validated = UrlSecurityPolicy.validateRemoteAssetUrl(
+                            rawUrl = page.imageUrlOrUri,
+                            allowLocalCleartextHttp = allowLocalHttp
+                        )
+                    ) {
+                        is AppResult.Error -> {
+                            return AppResult.Error(
+                                "Blocked unsafe page URL from '$sourceId': ${validated.message}"
+                            )
+                        }
+                        is AppResult.Success -> {
+                            validatedSources += ReaderPageSource.DirectUri(validated.data.toExternalForm())
+                        }
+                    }
+                }
+                AppResult.Success(validatedSources)
+            }
         }
     }
 
     private fun resolveCbzPages(sourceUriString: String): AppResult<List<ReaderPageSource>> {
         val uri = Uri.parse(sourceUriString)
-        return when (
-            val inspected = CbzArchiveInspector.inspect {
-                CbzPageFetcher.openUriStream(context, uri)
-            }
+        if (uri.scheme.equals("file", ignoreCase = true) &&
+            !UrlSecurityPolicy.isLocalFileUriAllowed(uri, context, downloadsRootDir = downloadsRootDir)
         ) {
+            return AppResult.Error("Access to restricted local archive path was blocked")
+        }
+        return when (val inspected = CbzRandomAccess.inspectImagePagesFast(context, uri)) {
             is AppResult.Error -> inspected
             is AppResult.Success -> {
-                val pages = inspected.data.pageEntryPaths.map { entryPath ->
+                val pages = inspected.data.map { entryPath ->
                     ReaderPageSource.CbzEntry(
                         archiveUri = sourceUriString,
                         entryPath = entryPath
@@ -109,6 +135,11 @@ class LocalChapterPageLoader(
 
     private fun resolveFolderPages(folderUriString: String): AppResult<List<ReaderPageSource>> {
         val folderUri = Uri.parse(folderUriString)
+        if (folderUri.scheme.equals("file", ignoreCase = true) &&
+            !UrlSecurityPolicy.isLocalFileUriAllowed(folderUri, context, downloadsRootDir = downloadsRootDir)
+        ) {
+            return AppResult.Error("Access to restricted local folder path was blocked")
+        }
         val dirNode = try {
             SafDocumentScanner.resolveDirectoryTree(context, folderUri)
         } catch (sec: SecurityException) {
@@ -141,9 +172,21 @@ class LocalChapterPageLoader(
             listOf(trimmed)
         }
 
-        val validUris = uriStrings.filter { it.isNotBlank() }
+        val validUris = uriStrings.filter { raw ->
+            if (raw.isBlank()) return@filter false
+            val parsed = runCatching { Uri.parse(raw) }.getOrNull() ?: return@filter false
+            when (parsed.scheme?.lowercase()) {
+                "content" -> true
+                "file" -> UrlSecurityPolicy.isLocalFileUriAllowed(
+                    uri = parsed,
+                    context = context,
+                    downloadsRootDir = downloadsRootDir
+                )
+                else -> false
+            }
+        }
         return if (validUris.isEmpty()) {
-            AppResult.Error("Image page source URI is empty")
+            AppResult.Error("Image page source URI is missing or restricted")
         } else {
             AppResult.Success(validUris.map { ReaderPageSource.DirectUri(it) })
         }

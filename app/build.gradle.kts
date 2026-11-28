@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -24,24 +26,39 @@ android {
         }
     }
 
-    val releaseKeystorePath = providers.environmentVariable("MANGAFLOW_KEYSTORE_PATH")
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+    val envOrPropKeystore: String? = providers.environmentVariable("MANGAFLOW_KEYSTORE_PATH")
         .orElse(providers.gradleProperty("MANGAFLOW_KEYSTORE_PATH"))
         .orNull
-    val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()
+    val releaseKeystorePath: String? = envOrPropKeystore ?: keystoreProps.getProperty("storeFile")
+    val resolvedKeystoreFile = if (!releaseKeystorePath.isNullOrBlank()) {
+        rootProject.file(releaseKeystorePath).takeIf { it.exists() }
+            ?: file(releaseKeystorePath).takeIf { it.exists() }
+    } else {
+        null
+    }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
+        if (resolvedKeystoreFile != null) {
             create("release") {
-                storeFile = file(releaseKeystorePath!!)
+                storeFile = resolvedKeystoreFile
                 storePassword = providers.environmentVariable("MANGAFLOW_KEYSTORE_PASSWORD")
                     .orElse(providers.gradleProperty("MANGAFLOW_KEYSTORE_PASSWORD"))
                     .orNull
+                    ?: keystoreProps.getProperty("storePassword")
                 keyAlias = providers.environmentVariable("MANGAFLOW_KEY_ALIAS")
                     .orElse(providers.gradleProperty("MANGAFLOW_KEY_ALIAS"))
                     .orNull
+                    ?: keystoreProps.getProperty("keyAlias")
                 keyPassword = providers.environmentVariable("MANGAFLOW_KEY_PASSWORD")
                     .orElse(providers.gradleProperty("MANGAFLOW_KEY_PASSWORD"))
                     .orNull
+                    ?: keystoreProps.getProperty("keyPassword")
             }
         }
     }
@@ -50,13 +67,18 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            if (hasReleaseKeystore) {
+            if (resolvedKeystoreFile != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        create("releaseLocal") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
         }
     }
 
@@ -123,11 +145,14 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
 
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.coil.compose)
+    implementation(libs.jsoup)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -143,6 +168,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.androidx.test.espresso.core)

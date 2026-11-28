@@ -13,6 +13,7 @@ import androidx.navigation.toRoute
 import com.mangaflow.app.MangaFlowApplication
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.di.AppViewModelProvider
+import com.mangaflow.app.core.permission.rememberNotificationPermissionGate
 import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
 import com.mangaflow.app.domain.model.ReaderPreferences
@@ -30,6 +31,7 @@ import com.mangaflow.app.presentation.home.HomeDashboardData
 import com.mangaflow.app.presentation.home.HomeScreen
 import com.mangaflow.app.presentation.home.HomeViewModel
 import com.mangaflow.app.presentation.library.ImportUiStatus
+import com.mangaflow.app.presentation.library.LibraryActionStatus
 import com.mangaflow.app.presentation.library.LibraryScreen
 import com.mangaflow.app.presentation.library.LibraryViewModel
 import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
@@ -60,6 +62,7 @@ fun MangaFlowNavHost(
     onSelectReaderMode: (ReaderMode) -> Unit = {},
     onSelectReadingDirection: (ReadingDirection) -> Unit = {},
     onSelectReaderBackground: (ReaderBackground) -> Unit = {},
+    onUpdateReaderPreferences: (ReaderPreferences) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {}
 ) {
@@ -137,6 +140,18 @@ fun MangaFlowNavHost(
             } else {
                 ImportUiStatus.Idle
             }
+            val libraryPrefs = if (libraryVm != null) {
+                val prefs by libraryVm.libraryPreferences.collectAsStateWithLifecycle()
+                prefs
+            } else {
+                null
+            }
+            val actionStatus = if (libraryVm != null) {
+                val act by libraryVm.actionStatus.collectAsStateWithLifecycle()
+                act
+            } else {
+                LibraryActionStatus.Idle
+            }
 
             val effectiveState = if (isPreviewShowcaseEnabled &&
                 (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
@@ -148,14 +163,27 @@ fun MangaFlowNavHost(
 
             LibraryScreen(
                 loadState = effectiveState,
+                libraryPreferences = libraryPrefs,
+                onSelectLayoutMode = libraryVm?.let { vm -> vm::setLayoutMode },
+                onSelectSortOption = libraryVm?.let { vm -> vm::setSortOption },
                 importStatus = importStatus,
                 onImportDocuments = libraryVm?.let { vm -> vm::importDocuments },
                 onImportFolderTree = libraryVm?.let { vm -> vm::importFolderTree },
                 onDismissImportStatus = libraryVm?.let { vm -> vm::dismissImportStatus } ?: {},
+                actionStatus = actionStatus,
+                onDismissActionStatus = libraryVm?.let { vm -> vm::dismissActionStatus } ?: {},
+                onRefreshUpdates = libraryVm?.let { vm -> vm::refreshLibraryUpdates },
                 categories = categories,
                 onCreateCategory = libraryVm?.let { vm -> vm::createCategory },
                 onDeleteCategory = libraryVm?.let { vm -> vm::deleteCategory },
+                onBatchSetReadingStatus = libraryVm?.let { vm -> vm::batchSetReadingStatus },
+                onBatchSetFavorite = libraryVm?.let { vm -> vm::batchSetFavorite },
+                onBatchAssignCategories = libraryVm?.let { vm -> vm::batchAssignCategories },
+                onCreateCategoryAndBatchAdd = libraryVm?.let { vm -> vm::createCategoryAndBatchAdd },
+                onBatchRemoveFromLibrary = libraryVm?.let { vm -> vm::batchRemoveFromLibrary },
+                onBatchDeletePermanently = libraryVm?.let { vm -> vm::batchDeletePermanently },
                 onOpenDownloads = appState::navigateToDownloads,
+                onWatchFolderTree = libraryVm?.let { vm -> vm::watchFolderTree },
                 onOpenSearch = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
                 },
@@ -196,6 +224,7 @@ fun MangaFlowNavHost(
                         }
                     },
                     onOpenSourceManager = appState::navigateToSourceManager,
+                    onOpenInAppBrowser = appState::navigateToInAppBrowser,
                     onDismissActionMessage = searchVm::dismissActionMessage,
                     onOpenMangaDetail = appState::navigateToMangaDetail
                 )
@@ -206,6 +235,7 @@ fun MangaFlowNavHost(
                     SearchScreen(
                         loadState = UiLoadState.Success(MangaFlowPreviewData.sampleMangaList),
                         onOpenSourceManager = appState::navigateToSourceManager,
+                        onOpenInAppBrowser = appState::navigateToInAppBrowser,
                         onOpenMangaDetail = appState::navigateToMangaDetail
                     )
                 } else {
@@ -233,6 +263,7 @@ fun MangaFlowNavHost(
                             }
                         },
                         onOpenSourceManager = appState::navigateToSourceManager,
+                        onOpenInAppBrowser = appState::navigateToInAppBrowser,
                         onDismissActionMessage = searchVm::dismissActionMessage,
                         onOpenMangaDetail = appState::navigateToMangaDetail
                     )
@@ -246,6 +277,7 @@ fun MangaFlowNavHost(
                 SearchScreen(
                     loadState = UiLoadState.Success(previewCatalog),
                     onOpenSourceManager = appState::navigateToSourceManager,
+                    onOpenInAppBrowser = appState::navigateToInAppBrowser,
                     onOpenMangaDetail = appState::navigateToMangaDetail
                 )
             }
@@ -271,6 +303,7 @@ fun MangaFlowNavHost(
                 onSelectReaderMode = onSelectReaderMode,
                 onSelectReadingDirection = onSelectReadingDirection,
                 onSelectReaderBackground = onSelectReaderBackground,
+                onUpdateReaderPreferences = onUpdateReaderPreferences,
                 isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
                 onTogglePreviewShowcase = onTogglePreviewShowcase,
                 onOpenSourceManager = appState::navigateToSourceManager,
@@ -284,7 +317,14 @@ fun MangaFlowNavHost(
                 onConfirmRestoreBackup = settingsVm?.let { vm -> vm::confirmPendingRestore },
                 onCancelRestoreBackup = settingsVm?.let { vm -> vm::cancelPendingRestore },
                 onClearThumbnailCache = settingsVm?.let { vm -> vm::clearThumbnailCache },
-                onDismissActionBanner = settingsVm?.let { vm -> vm::dismissBanner }
+                onClearImageCache = settingsVm?.let { vm -> vm::clearImageCache },
+                onDismissActionBanner = settingsVm?.let { vm -> vm::dismissBanner },
+                onSetUpdateSchedule = settingsVm?.let { vm -> vm::setUpdateSchedule },
+                onCheckUpdatesNow = settingsVm?.let { vm -> vm::checkUpdatesNow },
+                onAddWatchedFolder = settingsVm?.let { vm -> vm::addWatchedFolder },
+                onToggleWatchedFolder = settingsVm?.let { vm -> vm::setWatchedFolderEnabled },
+                onSyncWatchedFolder = settingsVm?.let { vm -> vm::syncWatchedFolder },
+                onRemoveWatchedFolder = settingsVm?.let { vm -> vm::removeWatchedFolder }
             )
         }
 
@@ -313,11 +353,30 @@ fun MangaFlowNavHost(
                 onRefreshAll = {
                     sourceVm?.refreshAllSources()
                 },
-                onAddCustomJsonSource = { id, name, baseUrl, lang ->
-                    sourceVm?.addAuthorizedJsonSource(id, name, baseUrl, lang) ?: false
+                onSaveRemoteSource = { draft, isEdit ->
+                    sourceVm?.saveRemoteSource(draft, isEdit) ?: false
+                },
+                onTestConnection = { draft ->
+                    sourceVm?.testConnection(draft)
+                },
+                onResetConnectionTest = {
+                    sourceVm?.resetConnectionTest()
+                },
+                onRequestDeleteSource = { id ->
+                    sourceVm?.requestDeleteSource(id)
+                },
+                onConfirmDeleteSource = { mode ->
+                    sourceVm?.confirmDeleteSource(mode)
+                },
+                onDismissDeleteDialog = {
+                    sourceVm?.dismissDeleteDialog()
                 },
                 onDismissBanner = {
                     sourceVm?.dismissBanner()
+                },
+                onOpenInAppBrowser = appState::navigateToInAppBrowser,
+                onClearSourceCookies = { id, url ->
+                    sourceVm?.clearSourceCookies(id, url)
                 }
             )
         }
@@ -335,13 +394,23 @@ fun MangaFlowNavHost(
                 UiLoadState.Success(DownloadsUiState())
             }
 
+            val notificationGate = rememberNotificationPermissionGate()
             DownloadsScreen(
                 onNavigateBack = appState::navigateBack,
                 loadState = loadState,
                 onPauseDownload = { chapterId -> downloadsVm?.pauseDownload(chapterId) },
-                onResumeDownload = { chapterId -> downloadsVm?.resumeDownload(chapterId) },
+                onResumeDownload = { chapterId ->
+                    notificationGate.run { downloadsVm?.resumeDownload(chapterId) }
+                },
                 onCancelDownload = { chapterId -> downloadsVm?.cancelDownload(chapterId) },
-                onRetryDownload = { chapterId -> downloadsVm?.retryDownload(chapterId) },
+                onRetryDownload = { chapterId ->
+                    notificationGate.run { downloadsVm?.retryDownload(chapterId) }
+                },
+                onPauseAll = { downloadsVm?.pauseAll() },
+                onResumeAll = { notificationGate.run { downloadsVm?.resumeAll() } },
+                onCancelAll = { downloadsVm?.cancelAll() },
+                onSetMaxConcurrent = { downloadsVm?.setMaxConcurrent(it) },
+                onSetWifiOnly = { downloadsVm?.setWifiOnly(it) },
                 onDeleteDownload = { chapterId -> downloadsVm?.deleteDownloadedChapter(chapterId) },
                 onClearThumbnailCache = { downloadsVm?.clearThumbnailCache() },
                 onDeleteAllDownloads = { downloadsVm?.deleteAllDownloads() },
@@ -371,9 +440,13 @@ fun MangaFlowNavHost(
         }
 
         composable<HistoryRoute> {
-            val dbLoadState = if (hasAppContainer) {
-                val vm: HistoryViewModel = viewModel(factory = AppViewModelProvider.Factory)
-                val state by vm.historyState.collectAsStateWithLifecycle()
+            val historyVm = if (hasAppContainer) {
+                viewModel<HistoryViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val dbLoadState = if (historyVm != null) {
+                val state by historyVm.historyState.collectAsStateWithLifecycle()
                 state
             } else {
                 UiLoadState.Success(emptyList())
@@ -391,7 +464,10 @@ fun MangaFlowNavHost(
                 loadState = effectiveState,
                 onNavigateBack = appState::navigateBack,
                 onOpenMangaDetail = appState::navigateToMangaDetail,
-                onResumeChapter = appState::navigateToReader
+                onResumeChapter = appState::navigateToReader,
+                onRemoveChapter = historyVm?.let { vm -> vm::removeChapterFromHistory },
+                onRemoveMangaHistory = historyVm?.let { vm -> vm::removeMangaFromHistory },
+                onClearAllHistory = historyVm?.let { vm -> vm::clearAllHistory }
             )
         }
 
@@ -414,6 +490,7 @@ fun MangaFlowNavHost(
                 null
             }
 
+            val detailNotificationGate = rememberNotificationPermissionGate()
             MangaDetailScreen(
                 mangaId = route.mangaId,
                 loadState = dbDetailState,
@@ -445,7 +522,9 @@ fun MangaFlowNavHost(
                     null
                 },
                 onDownloadChapter = if (detailVm != null && dbDetailState is UiLoadState.Success) {
-                    { chapterId -> detailVm.downloadChapter(route.mangaId, chapterId) }
+                    { chapterId ->
+                        detailNotificationGate.run { detailVm.downloadChapter(route.mangaId, chapterId) }
+                    }
                 } else {
                     null
                 },
@@ -455,12 +534,16 @@ fun MangaFlowNavHost(
                     null
                 },
                 onResumeChapterDownload = if (detailVm != null && dbDetailState is UiLoadState.Success) {
-                    { chapterId -> detailVm.resumeChapterDownload(chapterId) }
+                    { chapterId ->
+                        detailNotificationGate.run { detailVm.resumeChapterDownload(chapterId) }
+                    }
                 } else {
                     null
                 },
                 onRetryChapterDownload = if (detailVm != null && dbDetailState is UiLoadState.Success) {
-                    { chapterId -> detailVm.retryChapterDownload(chapterId) }
+                    { chapterId ->
+                        detailNotificationGate.run { detailVm.retryChapterDownload(chapterId) }
+                    }
                 } else {
                     null
                 },
@@ -469,6 +552,76 @@ fun MangaFlowNavHost(
                 } else {
                     null
                 },
+                onRefreshSource = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { detailVm.refreshFromSource(route.mangaId) }
+                } else {
+                    null
+                },
+                onToggleChapterSort = detailVm?.let { vm -> vm::setChapterSortAscending },
+                onMarkChapterCompleted = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapter, completed ->
+                        detailVm.setChapterCompleted(route.mangaId, chapter, completed)
+                    }
+                } else {
+                    null
+                },
+                onMarkChaptersCompleted = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapters, completed ->
+                        detailVm.setChaptersCompleted(route.mangaId, chapters, completed)
+                    }
+                } else {
+                    null
+                },
+                onMarkPreviousChaptersRead = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapter, allChapters ->
+                        detailVm.markPreviousChaptersRead(route.mangaId, chapter, allChapters)
+                    }
+                } else {
+                    null
+                },
+                onDownloadUnreadChapters = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapters, downloads ->
+                        detailNotificationGate.run {
+                            detailVm.downloadUnreadChapters(route.mangaId, chapters, downloads)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDownloadChapters = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterIds ->
+                        detailNotificationGate.run {
+                            detailVm.downloadChapters(route.mangaId, chapterIds)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDeleteDownloadedChapters = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterIds -> detailVm.deleteDownloadedChapters(chapterIds) }
+                } else {
+                    null
+                },
+                onDeleteAllDownloads = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { detailVm.deleteAllDownloadsForManga(route.mangaId) }
+                } else {
+                    null
+                },
+                onRemoveFromLibrary = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { detailVm.removeFromLibrary(route.mangaId) }
+                } else {
+                    null
+                },
+                onDeleteMangaPermanently = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { coverUri ->
+                        detailVm.deleteMangaPermanently(route.mangaId, coverUri) {
+                            appState.navigateBack()
+                        }
+                    }
+                } else {
+                    null
+                },
+                onDismissActionFeedback = detailVm?.let { vm -> vm::dismissActionFeedback },
                 onNavigateBack = appState::navigateBack,
                 onOpenChapter = appState::navigateToReader
             )
@@ -497,6 +650,7 @@ fun MangaFlowNavHost(
                 mangaId = route.mangaId,
                 chapterId = route.chapterId,
                 readerPreferences = readerPreferences,
+                onUpdateReaderPreferences = onUpdateReaderPreferences,
                 loadState = dbReaderState,
                 onPageChanged = if (readerVm != null && dbReaderState is UiLoadState.Success) {
                     { page, total, scrollOffset ->
@@ -518,6 +672,26 @@ fun MangaFlowNavHost(
                         replaceCurrent = true
                     )
                 },
+                onNavigateBack = appState::navigateBack
+            )
+        }
+
+        composable<InAppBrowserRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<InAppBrowserRoute>()
+            val cookieBridge = remember(context, hasAppContainer) {
+                if (hasAppContainer) {
+                    (context.applicationContext as MangaFlowApplication).container.webCookieBridge
+                } else {
+                    null
+                }
+            }
+            com.mangaflow.app.presentation.browser.InAppBrowserScreen(
+                sourceId = route.sourceId,
+                initialUrl = route.initialUrl,
+                title = route.title,
+                allowLocalCleartextHttp = route.allowLocalCleartextHttp,
+                onClearCookiesForUrl = { url -> cookieBridge?.clearCookiesForUrl(url) },
+                onFlushCookies = { cookieBridge?.flush() },
                 onNavigateBack = appState::navigateBack
             )
         }

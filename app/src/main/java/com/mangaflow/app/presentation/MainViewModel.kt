@@ -53,6 +53,12 @@ class MainViewModel(
         }
     }
 
+    fun setReaderPreferences(preferences: ReaderPreferences) {
+        viewModelScope.launch {
+            themePreferencesRepository.setReaderPreferences(preferences.normalized())
+        }
+    }
+
     fun setPreviewShowcaseEnabled(enabled: Boolean) {
         _isPreviewShowcaseEnabled.value = enabled
     }

@@ -1,7 +1,11 @@
 package com.mangaflow.app.presentation.detail
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,31 +18,45 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.LibraryAddCheck
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RemoveDone
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -48,10 +66,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +80,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.designsystem.component.ErrorStateView
@@ -75,10 +97,12 @@ import com.mangaflow.app.core.designsystem.component.ReadingStatusBadge
 import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
 import com.mangaflow.app.domain.model.Category
+import com.mangaflow.app.domain.model.ChapterFilterMode
 import com.mangaflow.app.domain.model.ChapterItem
 import com.mangaflow.app.domain.model.DownloadItem
 import com.mangaflow.app.domain.model.DownloadStatus
 import com.mangaflow.app.domain.model.MangaItem
+import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.model.ThemeMode
 import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
@@ -91,7 +115,11 @@ data class MangaDetailUiModel(
     val chapters: List<ChapterItem>,
     val availableCategories: List<Category> = emptyList(),
     val assignedCategoryIds: Set<Long> = emptySet(),
-    val chapterDownloads: Map<Long, DownloadItem> = emptyMap()
+    val chapterDownloads: Map<Long, DownloadItem> = emptyMap(),
+    val chapterSortAscending: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val actionMessage: String? = null,
+    val actionError: String? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -112,6 +140,18 @@ fun MangaDetailScreen(
     onResumeChapterDownload: ((chapterId: Long) -> Unit)? = null,
     onRetryChapterDownload: ((chapterId: Long) -> Unit)? = null,
     onDeleteChapterDownload: ((chapterId: Long) -> Unit)? = null,
+    onRefreshSource: (() -> Unit)? = null,
+    onToggleChapterSort: ((ascending: Boolean) -> Unit)? = null,
+    onMarkChapterCompleted: ((ChapterItem, Boolean) -> Unit)? = null,
+    onMarkChaptersCompleted: ((List<ChapterItem>, Boolean) -> Unit)? = null,
+    onMarkPreviousChaptersRead: ((ChapterItem, List<ChapterItem>) -> Unit)? = null,
+    onDownloadUnreadChapters: ((List<ChapterItem>, Map<Long, DownloadItem>) -> Unit)? = null,
+    onDownloadChapters: ((List<Long>) -> Unit)? = null,
+    onDeleteDownloadedChapters: ((List<Long>) -> Unit)? = null,
+    onDeleteAllDownloads: (() -> Unit)? = null,
+    onRemoveFromLibrary: (() -> Unit)? = null,
+    onDeleteMangaPermanently: ((coverUri: String?) -> Unit)? = null,
+    onDismissActionFeedback: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
     val resolvedLoadState = loadState ?: UiLoadState.Success(defaultDetailForId(mangaId))
@@ -119,13 +159,25 @@ fun MangaDetailScreen(
     var isFavoriteOverride by rememberSaveable(mangaId) { mutableStateOf<Boolean?>(null) }
     var inLibraryOverride by rememberSaveable(mangaId) { mutableStateOf<Boolean?>(null) }
     var statusOverride by rememberSaveable(mangaId) { mutableStateOf<ReadingStatus?>(null) }
+    var localSortAscending by rememberSaveable(mangaId) { mutableStateOf(true) }
+    var chapterFilter by rememberSaveable(mangaId) { mutableStateOf(ChapterFilterMode.ALL) }
     var showCategoriesDialog by rememberSaveable(mangaId) { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showDeleteMangaDialog by rememberSaveable(mangaId) { mutableStateOf(false) }
+    var isSelectionMode by rememberSaveable(mangaId) { mutableStateOf(false) }
+    var selectedChapterIds by remember(mangaId) { mutableStateOf<Set<Long>>(emptySet()) }
 
-    if (showCategoriesDialog && resolvedLoadState is UiLoadState.Success) {
-        val detail = resolvedLoadState.data
+    val successDetail = (resolvedLoadState as? UiLoadState.Success)?.data
+    val activeSortAscending = if (onToggleChapterSort != null && successDetail != null) {
+        successDetail.chapterSortAscending
+    } else {
+        localSortAscending
+    }
+
+    if (showCategoriesDialog && successDetail != null) {
         AssignCategoriesDialog(
-            availableCategories = detail.availableCategories,
-            assignedIds = detail.assignedCategoryIds,
+            availableCategories = successDetail.availableCategories,
+            assignedIds = successDetail.assignedCategoryIds,
             onSave = { selectedIds ->
                 onSaveCategories?.invoke(selectedIds)
                 showCategoriesDialog = false
@@ -137,69 +189,331 @@ fun MangaDetailScreen(
         )
     }
 
+    if (showDeleteMangaDialog && successDetail != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteMangaDialog = false },
+            modifier = Modifier.testTag("detail_delete_dialog"),
+            title = { Text(text = "Remove \"${successDetail.manga.title}\"?") },
+            text = {
+                Text(
+                    text = "Choose whether to only remove this title from your Library (preserving reading progress & offline downloads) or permanently delete all data and offline files.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = {
+                            showDeleteMangaDialog = false
+                            if (onRemoveFromLibrary != null) {
+                                onRemoveFromLibrary()
+                            } else {
+                                inLibraryOverride = false
+                                onToggleInLibrary?.invoke(false)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("detail_delete_remove_only_button")
+                    ) {
+                        Text(text = "Remove from Library")
+                    }
+                    if (onDeleteMangaPermanently != null) {
+                        Button(
+                            onClick = {
+                                showDeleteMangaDialog = false
+                                onDeleteMangaPermanently(successDetail.manga.coverUri)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("detail_delete_permanent_button")
+                        ) {
+                            Text(text = "Delete Permanently")
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteMangaDialog = false }) {
+                    Text(text = "Cancel")
+                }
+            }
+        )
+    }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .testTag("screen_manga_detail"),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.nav_manga_detail),
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("nav_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.nav_back)
+            if (isSelectionMode && successDetail != null) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "${selectedChapterIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium
                         )
-                    }
-                },
-                actions = {
-                    if (resolvedLoadState is UiLoadState.Success) {
-                        val fav = if (onToggleFavorite != null) {
-                            resolvedLoadState.data.manga.isFavorite
-                        } else {
-                            isFavoriteOverride ?: resolvedLoadState.data.manga.isFavorite
-                        }
+                    },
+                    navigationIcon = {
                         IconButton(
                             onClick = {
-                                val nextFav = !fav
-                                isFavoriteOverride = nextFav
-                                onToggleFavorite?.invoke(nextFav)
+                                isSelectionMode = false
+                                selectedChapterIds = emptySet()
                             },
-                            modifier = Modifier.testTag("detail_favorite_button")
+                            modifier = Modifier.testTag("detail_selection_close_button")
+                        ) {
+                            Icon(imageVector = Icons.Outlined.Close, contentDescription = "Close selection")
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                val allIds = successDetail.chapters.map { it.id }.toSet()
+                                selectedChapterIds = if (selectedChapterIds == allIds) {
+                                    emptySet()
+                                } else {
+                                    allIds
+                                }
+                            },
+                            modifier = Modifier.testTag("detail_selection_select_all")
+                        ) {
+                            Icon(imageVector = Icons.Outlined.SelectAll, contentDescription = "Select all chapters")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.nav_manga_detail),
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("nav_back_button")
                         ) {
                             Icon(
-                                imageVector = if (fav) {
-                                    Icons.Filled.Favorite
-                                } else {
-                                    Icons.Outlined.FavoriteBorder
-                                },
-                                contentDescription = if (fav) {
-                                    "Remove from favorites"
-                                } else {
-                                    "Add to favorites"
-                                },
-                                tint = if (fav) {
-                                    MaterialTheme.colorScheme.tertiary
-                                } else {
-                                    MaterialTheme.colorScheme.onBackground
-                                }
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.nav_back)
                             )
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                    },
+                    actions = {
+                        if (successDetail != null) {
+                            if (onRefreshSource != null &&
+                                successDetail.manga.sourceId != MangaSource.LOCAL_SOURCE_ID
+                            ) {
+                                IconButton(
+                                    onClick = onRefreshSource,
+                                    enabled = !successDetail.isRefreshing,
+                                    modifier = Modifier.testTag("detail_refresh_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = "Refresh metadata & chapters"
+                                    )
+                                }
+                            }
+
+                            val fav = if (onToggleFavorite != null) {
+                                successDetail.manga.isFavorite
+                            } else {
+                                isFavoriteOverride ?: successDetail.manga.isFavorite
+                            }
+                            IconButton(
+                                onClick = {
+                                    val nextFav = !fav
+                                    isFavoriteOverride = nextFav
+                                    onToggleFavorite?.invoke(nextFav)
+                                },
+                                modifier = Modifier.testTag("detail_favorite_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (fav) {
+                                        Icons.Filled.Favorite
+                                    } else {
+                                        Icons.Outlined.FavoriteBorder
+                                    },
+                                    contentDescription = if (fav) {
+                                        "Remove from favorites"
+                                    } else {
+                                        "Add to favorites"
+                                    },
+                                    tint = if (fav) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onBackground
+                                    }
+                                )
+                            }
+
+                            val hasMenuActions = onDownloadUnreadChapters != null ||
+                                onMarkChaptersCompleted != null ||
+                                onDeleteAllDownloads != null ||
+                                onRemoveFromLibrary != null ||
+                                onDeleteMangaPermanently != null
+                            if (hasMenuActions) {
+                                Box {
+                                    IconButton(
+                                        onClick = { showOverflowMenu = true },
+                                        modifier = Modifier.testTag("detail_overflow_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreVert,
+                                            contentDescription = "More actions"
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        if (onDownloadUnreadChapters != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(text = "Download unread chapters") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onDownloadUnreadChapters(
+                                                        successDetail.chapters,
+                                                        successDetail.chapterDownloads
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("detail_menu_download_unread")
+                                            )
+                                        }
+                                        if (onMarkChaptersCompleted != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(text = "Mark all chapters read") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onMarkChaptersCompleted(successDetail.chapters, true)
+                                                },
+                                                modifier = Modifier.testTag("detail_menu_mark_all_read")
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(text = "Mark all chapters unread") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onMarkChaptersCompleted(successDetail.chapters, false)
+                                                },
+                                                modifier = Modifier.testTag("detail_menu_mark_all_unread")
+                                            )
+                                        }
+                                        if (onDeleteAllDownloads != null &&
+                                            successDetail.chapterDownloads.values.any {
+                                                it.status == DownloadStatus.COMPLETED ||
+                                                    it.status == DownloadStatus.PAUSED
+                                            }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(text = "Remove all offline downloads") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onDeleteAllDownloads()
+                                                },
+                                                modifier = Modifier.testTag("detail_menu_remove_downloads")
+                                            )
+                                        }
+                                        if (onRemoveFromLibrary != null || onDeleteMangaPermanently != null) {
+                                            DropdownMenuItem(
+                                                text = { Text(text = "Remove / Delete manga…") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showDeleteMangaDialog = true
+                                                },
+                                                modifier = Modifier.testTag("detail_menu_delete_manga")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
                 )
-            )
+            }
+        },
+        bottomBar = {
+            if (isSelectionMode && selectedChapterIds.isNotEmpty() && successDetail != null) {
+                val chosenChapters = successDetail.chapters.filter { it.id in selectedChapterIds }
+                Surface(
+                    tonalElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("detail_chapter_selection_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onMarkChaptersCompleted != null) {
+                            IconButton(
+                                onClick = {
+                                    onMarkChaptersCompleted(chosenChapters, true)
+                                    isSelectionMode = false
+                                    selectedChapterIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("detail_batch_mark_read")
+                            ) {
+                                Icon(imageVector = Icons.Outlined.DoneAll, contentDescription = "Mark selected read")
+                            }
+                            IconButton(
+                                onClick = {
+                                    onMarkChaptersCompleted(chosenChapters, false)
+                                    isSelectionMode = false
+                                    selectedChapterIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("detail_batch_mark_unread")
+                            ) {
+                                Icon(imageVector = Icons.Outlined.RemoveDone, contentDescription = "Mark selected unread")
+                            }
+                        }
+                        if (onDownloadChapters != null) {
+                            IconButton(
+                                onClick = {
+                                    onDownloadChapters(chosenChapters.map { it.id })
+                                    isSelectionMode = false
+                                    selectedChapterIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("detail_batch_download")
+                            ) {
+                                Icon(imageVector = Icons.Outlined.Download, contentDescription = "Download selected")
+                            }
+                        }
+                        if (onDeleteDownloadedChapters != null) {
+                            IconButton(
+                                onClick = {
+                                    onDeleteDownloadedChapters(chosenChapters.map { it.id })
+                                    isSelectionMode = false
+                                    selectedChapterIds = emptySet()
+                                },
+                                modifier = Modifier.testTag("detail_batch_delete_downloads")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Delete selected downloads"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     ) { innerPadding ->
         AnimatedContent(
@@ -247,231 +561,427 @@ fun MangaDetailScreen(
                     } else {
                         inLibraryOverride ?: detail.manga.inLibrary
                     }
-                    val firstChapterId = detail.chapters.firstOrNull()?.id ?: 1L
+                    val targetChapter = remember(detail.chapters, detail.manga.activeChapterId) {
+                        resolveContinueReadingChapter(
+                            chapters = detail.chapters,
+                            activeChapterId = detail.manga.activeChapterId
+                        )
+                    }
+                    val targetChapterId = targetChapter?.id ?: 1L
+                    val hasAnyInProgress = remember(detail.chapters) {
+                        detail.chapters.any { it.currentPage > 0 && !it.isCompleted }
+                    }
+                    val ctaLabel = when {
+                        targetChapter != null && hasAnyInProgress ->
+                            "Continue • Ch. ${targetChapter.chapterNumber}"
+                        targetChapter != null && detail.manga.readChapters > 0 && !targetChapter.isCompleted ->
+                            "Continue • Ch. ${targetChapter.chapterNumber}"
+                        targetChapter != null && detail.manga.readChapters > 0 ->
+                            "Read Latest • Ch. ${targetChapter.chapterNumber}"
+                        detail.manga.readChapters > 0 -> "Continue Reading"
+                        else -> "Start Reading"
+                    }
 
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    val offlineCount = remember(detail.chapterDownloads) {
+                        detail.chapterDownloads.values.count { it.status == DownloadStatus.COMPLETED }
+                    }
+
+                    val visibleChapters = remember(
+                        detail.chapters,
+                        activeSortAscending,
+                        chapterFilter,
+                        detail.chapterDownloads
                     ) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                MangaCoverArt(
-                                    title = detail.manga.title,
-                                    paletteIndex = detail.manga.coverPaletteIndex,
-                                    coverUri = detail.manga.coverUri,
-                                    formatLabel = detail.manga.formatLabel,
-                                    modifier = Modifier
-                                        .width(112.dp)
-                                        .aspectRatio(2f / 3f)
-                                )
-
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    ReadingStatusBadge(status = activeStatus)
-
-                                    Text(
-                                        text = detail.manga.title,
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
-
-                                    Text(
-                                        text = detail.manga.author,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    Text(
-                                        text = detail.manga.sourceName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-
-                                    Text(
-                                        text = "Manga ID: ${detail.manga.id}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                        val filtered = when (chapterFilter) {
+                            ChapterFilterMode.ALL -> detail.chapters
+                            ChapterFilterMode.UNREAD -> detail.chapters.filter { !it.isCompleted }
+                            ChapterFilterMode.DOWNLOADED -> detail.chapters.filter {
+                                detail.chapterDownloads[it.id]?.status == DownloadStatus.COMPLETED
                             }
                         }
+                        if (activeSortAscending) filtered else filtered.reversed()
+                    }
 
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { onOpenChapter(detail.manga.id, firstChapterId) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("detail_open_reader_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = if (detail.manga.readChapters > 0) {
-                                            "Continue Reading"
-                                        } else {
-                                            "Start Reading"
-                                        }
-                                    )
-                                }
+                    val canPullRefresh = onRefreshSource != null &&
+                        detail.manga.sourceId != MangaSource.LOCAL_SOURCE_ID
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    if (activeInLibrary) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                inLibraryOverride = false
-                                                onToggleInLibrary?.invoke(false)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("detail_toggle_library_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.LibraryAddCheck,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = "In Library")
-                                        }
-                                    } else {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                inLibraryOverride = true
-                                                onToggleInLibrary?.invoke(true)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("detail_toggle_library_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.LibraryAdd,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = "Add to Library")
-                                        }
-                                    }
-
-                                    if (onSaveCategories != null || onCreateAndAssignCategory != null) {
-                                        OutlinedButton(
-                                            onClick = { showCategoriesDialog = true },
-                                            modifier = Modifier.testTag("detail_manage_categories_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.Label,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(text = "Categories")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Reading Status",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(ReadingStatus.entries) { status ->
-                                        FilterChip(
-                                            selected = activeStatus == status,
-                                            onClick = {
-                                                statusOverride = status
-                                                onSelectReadingStatus?.invoke(status)
-                                            },
-                                            label = { Text(text = status.displayName) },
-                                            modifier = Modifier.testTag(
-                                                "detail_status_chip_${status.name.lowercase()}"
-                                            )
+                    @Composable
+                    fun DetailBodyList() {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 16.dp,
+                                bottom = if (isSelectionMode) 84.dp else 16.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            val bannerMessage = detail.actionError ?: detail.actionMessage
+                            if (bannerMessage != null) {
+                                item(key = "detail_feedback_banner") {
+                                    val isErr = detail.actionError != null
+                                    Card(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("detail_action_banner"),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (isErr) {
+                                                MaterialTheme.colorScheme.errorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            }
                                         )
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.large,
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = "Synopsis",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = detail.manga.description,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    if (detail.manga.categories.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            detail.manga.categories.forEach { category ->
-                                                AssistChip(
-                                                    onClick = {},
-                                                    label = { Text(text = category) }
+                                            val fg = if (isErr) {
+                                                MaterialTheme.colorScheme.onErrorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            }
+                                            Text(
+                                                text = bannerMessage,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = fg,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = { onDismissActionFeedback?.invoke() },
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .testTag("detail_dismiss_banner_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Close,
+                                                    contentDescription = "Dismiss",
+                                                    tint = fg,
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        item {
-                            SectionHeader(
-                                title = "Chapters",
-                                badgeCount = detail.chapters.size
-                            )
-                        }
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    MangaCoverArt(
+                                        title = detail.manga.title,
+                                        paletteIndex = detail.manga.coverPaletteIndex,
+                                        coverUri = detail.manga.coverUri,
+                                        formatLabel = detail.manga.formatLabel,
+                                        modifier = Modifier
+                                            .width(112.dp)
+                                            .aspectRatio(2f / 3f)
+                                    )
 
-                        items(detail.chapters, key = { it.id }) { chapter ->
-                            ChapterRowCard(
-                                chapter = chapter,
-                                download = detail.chapterDownloads[chapter.id],
-                                onClick = { onOpenChapter(detail.manga.id, chapter.id) },
-                                onDownload = onDownloadChapter?.let { cb -> { cb(chapter.id) } },
-                                onPauseDownload = onPauseChapterDownload?.let { cb -> { cb(chapter.id) } },
-                                onResumeDownload = onResumeChapterDownload?.let { cb -> { cb(chapter.id) } },
-                                onRetryDownload = onRetryChapterDownload?.let { cb -> { cb(chapter.id) } },
-                                onDeleteDownload = onDeleteChapterDownload?.let { cb -> { cb(chapter.id) } }
-                            )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        ReadingStatusBadge(status = activeStatus)
+
+                                        Text(
+                                            text = detail.manga.title,
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = MaterialTheme.colorScheme.onBackground
+                                        )
+
+                                        Text(
+                                            text = detail.manga.author,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        Text(
+                                            text = detail.manga.sourceName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+
+                                        Text(
+                                            text = if (loadState == null) {
+                                                "Manga ID: ${detail.manga.id}"
+                                            } else {
+                                                "${detail.manga.readChapters}/${detail.manga.totalChapters} ch • $offlineCount offline"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(
+                                        onClick = { onOpenChapter(detail.manga.id, targetChapterId) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("detail_open_reader_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(text = ctaLabel)
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (activeInLibrary) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    inLibraryOverride = false
+                                                    onToggleInLibrary?.invoke(false)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("detail_toggle_library_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.LibraryAddCheck,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = "In Library")
+                                            }
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    inLibraryOverride = true
+                                                    onToggleInLibrary?.invoke(true)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("detail_toggle_library_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.LibraryAdd,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = "Add to Library")
+                                            }
+                                        }
+
+                                        if (onSaveCategories != null || onCreateAndAssignCategory != null) {
+                                            OutlinedButton(
+                                                onClick = { showCategoriesDialog = true },
+                                                modifier = Modifier.testTag("detail_manage_categories_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Outlined.Label,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(text = "Categories")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Reading Status",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(ReadingStatus.entries) { status ->
+                                            FilterChip(
+                                                selected = activeStatus == status,
+                                                onClick = {
+                                                    statusOverride = status
+                                                    onSelectReadingStatus?.invoke(status)
+                                                },
+                                                label = { Text(text = status.displayName) },
+                                                modifier = Modifier.testTag(
+                                                    "detail_status_chip_${status.name.lowercase()}"
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.large,
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                    )
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "Synopsis",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = detail.manga.description,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        if (detail.manga.categories.isNotEmpty()) {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                detail.manga.categories.forEach { category ->
+                                                    AssistChip(
+                                                        onClick = {},
+                                                        label = { Text(text = category) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        SectionHeader(
+                                            title = "Chapters",
+                                            badgeCount = visibleChapters.size,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            IconButton(
+                                                onClick = {
+                                                    val nextSort = !activeSortAscending
+                                                    localSortAscending = nextSort
+                                                    onToggleChapterSort?.invoke(nextSort)
+                                                },
+                                                modifier = Modifier.testTag("detail_chapter_sort_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Outlined.Sort,
+                                                    contentDescription = if (activeSortAscending) {
+                                                        "Sort newest first"
+                                                    } else {
+                                                        "Sort oldest first"
+                                                    }
+                                                )
+                                            }
+                                            if (detail.chapters.isNotEmpty()) {
+                                                IconButton(
+                                                    onClick = {
+                                                        isSelectionMode = !isSelectionMode
+                                                        if (!isSelectionMode) {
+                                                            selectedChapterIds = emptySet()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.testTag("detail_chapter_select_button")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.CheckBox,
+                                                        contentDescription = "Select chapters"
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ChapterFilterMode.entries.forEach { mode ->
+                                            FilterChip(
+                                                selected = chapterFilter == mode,
+                                                onClick = { chapterFilter = mode },
+                                                label = { Text(text = mode.displayName) },
+                                                modifier = Modifier.testTag(
+                                                    "detail_chapter_filter_${mode.name.lowercase()}"
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            items(visibleChapters, key = { it.id }) { chapter ->
+                                val isChapterSelected = chapter.id in selectedChapterIds
+                                ChapterRowCard(
+                                    chapter = chapter,
+                                    download = detail.chapterDownloads[chapter.id],
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isChapterSelected,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedChapterIds = if (isChapterSelected) {
+                                                selectedChapterIds - chapter.id
+                                            } else {
+                                                selectedChapterIds + chapter.id
+                                            }
+                                        } else {
+                                            onOpenChapter(detail.manga.id, chapter.id)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        isSelectionMode = true
+                                        selectedChapterIds = selectedChapterIds + chapter.id
+                                    },
+                                    onDownload = onDownloadChapter?.let { cb -> { cb(chapter.id) } },
+                                    onPauseDownload = onPauseChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                    onResumeDownload = onResumeChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                    onRetryDownload = onRetryChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                    onDeleteDownload = onDeleteChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                    onToggleCompleted = onMarkChapterCompleted?.let { cb ->
+                                        { done -> cb(chapter, done) }
+                                    },
+                                    onMarkPreviousRead = onMarkPreviousChaptersRead?.let { cb ->
+                                        { cb(chapter, detail.chapters) }
+                                    },
+                                    onStartSelectMultiple = {
+                                        isSelectionMode = true
+                                        selectedChapterIds = selectedChapterIds + chapter.id
+                                    }
+                                )
+                            }
                         }
+                    }
+
+                    if (canPullRefresh) {
+                        PullToRefreshBox(
+                            isRefreshing = detail.isRefreshing,
+                            onRefresh = { onRefreshSource?.invoke() },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            DetailBodyList()
+                        }
+                    } else {
+                        DetailBodyList()
                     }
                 }
             }
@@ -492,38 +1002,42 @@ private fun AssignCategoriesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("detail_categories_dialog"),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 420.dp)
+            .testTag("detail_categories_dialog"),
         title = { Text(text = "Assign Categories") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newCategoryName,
-                        onValueChange = { newCategoryName = it },
-                        label = { Text(text = "New category") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("detail_new_category_input")
-                    )
-                    Button(
-                        onClick = {
-                            val trimmed = newCategoryName.trim()
-                            if (trimmed.isNotEmpty()) {
-                                onCreateCategory(trimmed, selectedIds)
-                                newCategoryName = ""
-                            }
-                        },
-                        enabled = newCategoryName.trim().isNotEmpty(),
-                        modifier = Modifier.testTag("detail_create_category_button")
-                    ) {
-                        Text(text = "Add")
-                    }
-                }
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = newCategoryName,
+                    onValueChange = { newCategoryName = it },
+                    label = { Text(text = "New category") },
+                    singleLine = true,
+                    trailingIcon = {
+                        TextButton(
+                            onClick = {
+                                val trimmed = newCategoryName.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onCreateCategory(trimmed, selectedIds)
+                                    newCategoryName = ""
+                                }
+                            },
+                            enabled = newCategoryName.trim().isNotEmpty(),
+                            modifier = Modifier.testTag("detail_create_category_button")
+                        ) {
+                            Text(text = "Add")
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("detail_new_category_input")
+                )
 
                 if (availableCategories.isEmpty()) {
                     Text(
@@ -577,26 +1091,48 @@ private fun AssignCategoriesDialog(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChapterRowCard(
     chapter: ChapterItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     download: DownloadItem? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
     onPauseDownload: (() -> Unit)? = null,
     onResumeDownload: (() -> Unit)? = null,
     onRetryDownload: (() -> Unit)? = null,
-    onDeleteDownload: (() -> Unit)? = null
+    onDeleteDownload: (() -> Unit)? = null,
+    onToggleCompleted: ((Boolean) -> Unit)? = null,
+    onMarkPreviousRead: (() -> Unit)? = null,
+    onStartSelectMultiple: (() -> Unit)? = null
 ) {
+    var showChapterMenu by remember { mutableStateOf(false) }
+
     Card(
-        onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("chapter_row_${chapter.id}"),
         shape = MaterialTheme.shapes.medium,
+        border = if (isSelectionMode && isSelected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (isSelectionMode && isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         )
     ) {
         Column(
@@ -610,6 +1146,25 @@ private fun ChapterRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isSelectionMode) {
+                    Icon(
+                        imageVector = if (isSelected) {
+                            Icons.Filled.CheckCircle
+                        } else {
+                            Icons.Outlined.RadioButtonUnchecked
+                        },
+                        contentDescription = if (isSelected) "Selected" else "Not selected",
+                        tint = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .size(22.dp)
+                    )
+                }
+
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = chapter.title,
@@ -660,7 +1215,7 @@ private fun ChapterRowCard(
                         )
                     }
 
-                    if (onDownload != null || download != null) {
+                    if (!isSelectionMode && (onDownload != null || download != null)) {
                         when (download?.status) {
                             DownloadStatus.QUEUED,
                             DownloadStatus.DOWNLOADING -> {
@@ -727,6 +1282,69 @@ private fun ChapterRowCard(
                                     Icon(
                                         imageVector = Icons.Outlined.Download,
                                         contentDescription = "Download chapter offline"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isSelectionMode &&
+                        (onToggleCompleted != null || onMarkPreviousRead != null || onStartSelectMultiple != null)
+                    ) {
+                        Box {
+                            IconButton(
+                                onClick = { showChapterMenu = true },
+                                modifier = Modifier.testTag("detail_chapter_menu_${chapter.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MoreVert,
+                                    contentDescription = "Chapter actions"
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showChapterMenu,
+                                onDismissRequest = { showChapterMenu = false }
+                            ) {
+                                if (onToggleCompleted != null) {
+                                    if (!chapter.isCompleted) {
+                                        DropdownMenuItem(
+                                            text = { Text("Mark as read") },
+                                            onClick = {
+                                                showChapterMenu = false
+                                                onToggleCompleted(true)
+                                            },
+                                            modifier = Modifier.testTag("detail_chapter_mark_read_${chapter.id}")
+                                        )
+                                    }
+                                    if (chapter.isCompleted || chapter.currentPage > 0) {
+                                        DropdownMenuItem(
+                                            text = { Text("Mark as unread") },
+                                            onClick = {
+                                                showChapterMenu = false
+                                                onToggleCompleted(false)
+                                            },
+                                            modifier = Modifier.testTag("detail_chapter_mark_unread_${chapter.id}")
+                                        )
+                                    }
+                                }
+                                if (onMarkPreviousRead != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Mark previous as read") },
+                                        onClick = {
+                                            showChapterMenu = false
+                                            onMarkPreviousRead()
+                                        },
+                                        modifier = Modifier.testTag("detail_chapter_mark_prev_${chapter.id}")
+                                    )
+                                }
+                                if (onStartSelectMultiple != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Select multiple") },
+                                        onClick = {
+                                            showChapterMenu = false
+                                            onStartSelectMultiple()
+                                        },
+                                        modifier = Modifier.testTag("detail_chapter_select_this_${chapter.id}")
                                     )
                                 }
                             }

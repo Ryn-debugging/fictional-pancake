@@ -60,7 +60,14 @@ import com.mangaflow.app.core.util.formatStorageBytes
 import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
 import com.mangaflow.app.domain.model.ReaderPreferences
+import com.mangaflow.app.domain.model.ReaderScaleType
 import com.mangaflow.app.domain.model.ReadingDirection
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
 import com.mangaflow.app.domain.model.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -73,6 +80,7 @@ fun SettingsScreen(
     onSelectReaderMode: (ReaderMode) -> Unit = {},
     onSelectReadingDirection: (ReadingDirection) -> Unit = {},
     onSelectReaderBackground: (ReaderBackground) -> Unit = {},
+    onUpdateReaderPreferences: (ReaderPreferences) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {},
     onOpenSourceManager: (() -> Unit)? = null,
@@ -84,7 +92,14 @@ fun SettingsScreen(
     onConfirmRestoreBackup: (() -> Unit)? = null,
     onCancelRestoreBackup: (() -> Unit)? = null,
     onClearThumbnailCache: (() -> Unit)? = null,
-    onDismissActionBanner: (() -> Unit)? = null
+    onClearImageCache: (() -> Unit)? = null,
+    onDismissActionBanner: (() -> Unit)? = null,
+    onSetUpdateSchedule: ((intervalHours: Int, wifiOnly: Boolean) -> Unit)? = null,
+    onCheckUpdatesNow: (() -> Unit)? = null,
+    onAddWatchedFolder: ((Uri, String?) -> Unit)? = null,
+    onToggleWatchedFolder: ((Long, Boolean) -> Unit)? = null,
+    onSyncWatchedFolder: ((Long) -> Unit)? = null,
+    onRemoveWatchedFolder: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val createBackupLauncher = rememberLauncherForActivityResult(
@@ -100,6 +115,14 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             onInspectBackupUri?.invoke(uri)
+        }
+    }
+
+    val watchFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            onAddWatchedFolder?.invoke(treeUri, null)
         }
     }
 
@@ -307,6 +330,31 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
+                        text = "Default Image Scaling",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        ReaderScaleType.entries.forEach { scale ->
+                            FilterChip(
+                                selected = readerPreferences.scaleType == scale,
+                                onClick = {
+                                    onUpdateReaderPreferences(readerPreferences.copy(scaleType = scale))
+                                },
+                                label = { Text(text = scale.displayName) },
+                                modifier = Modifier.testTag(
+                                    "settings_scale_${scale.name.lowercase()}"
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
                         text = "Reader Canvas Tone",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
@@ -326,6 +374,93 @@ fun SettingsScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Preload upcoming pages: ${readerPreferences.preloadPages}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("settings_preload_label")
+                            )
+                            Text(
+                                text = "Range 1–4 ahead (+1 previous)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateReaderPreferences(
+                                        readerPreferences.copy(preloadPages = readerPreferences.preloadPages - 1)
+                                    )
+                                },
+                                enabled = readerPreferences.preloadPages > ReaderPreferences.MIN_PRELOAD_PAGES,
+                                modifier = Modifier.testTag("settings_preload_decrease")
+                            ) { Text(text = "−") }
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateReaderPreferences(
+                                        readerPreferences.copy(preloadPages = readerPreferences.preloadPages + 1)
+                                    )
+                                },
+                                enabled = readerPreferences.preloadPages < ReaderPreferences.MAX_PRELOAD_PAGES,
+                                modifier = Modifier.testTag("settings_preload_increase")
+                            ) { Text(text = "+") }
+                        }
+                    }
+
+                    SettingsToggleRow(
+                        title = "Keep screen on while reading",
+                        checked = readerPreferences.keepScreenOn,
+                        onCheckedChange = { enabled ->
+                            onUpdateReaderPreferences(readerPreferences.copy(keepScreenOn = enabled))
+                        },
+                        testTag = "settings_reader_keep_screen_on_switch"
+                    )
+
+                    SettingsToggleRow(
+                        title = "Start reader in fullscreen",
+                        checked = readerPreferences.fullscreenByDefault,
+                        onCheckedChange = { enabled ->
+                            onUpdateReaderPreferences(readerPreferences.copy(fullscreenByDefault = enabled))
+                        },
+                        testTag = "settings_reader_fullscreen_switch"
+                    )
+
+                    SettingsToggleRow(
+                        title = "Volume keys turn pages",
+                        checked = readerPreferences.volumeKeysNavigation,
+                        onCheckedChange = { enabled ->
+                            onUpdateReaderPreferences(readerPreferences.copy(volumeKeysNavigation = enabled))
+                        },
+                        testTag = "settings_reader_volume_keys_switch"
+                    )
+
+                    SettingsToggleRow(
+                        title = "Seamless webtoon (gapless vertical)",
+                        checked = readerPreferences.webtoonGapless,
+                        onCheckedChange = { enabled ->
+                            onUpdateReaderPreferences(readerPreferences.copy(webtoonGapless = enabled))
+                        },
+                        testTag = "settings_reader_webtoon_gapless_switch"
+                    )
+
+                    SettingsToggleRow(
+                        title = "Single cover in double-page mode",
+                        checked = readerPreferences.doublePageCoverOffset,
+                        onCheckedChange = { enabled ->
+                            onUpdateReaderPreferences(readerPreferences.copy(doublePageCoverOffset = enabled))
+                        },
+                        testTag = "settings_reader_double_cover_switch"
+                    )
                 }
             }
 
@@ -359,7 +494,7 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("settings_storage_card")
                 ) {
                     Text(
-                        text = "Offline chapters: ${storage.downloadedChaptersCount} (${formatStorageBytes(storage.downloadsBytes)}) • Thumbnail cache: ${formatStorageBytes(storage.thumbnailCacheBytes)}",
+                        text = "Offline chapters: ${storage.downloadedChaptersCount} (${formatStorageBytes(storage.downloadsBytes)}) • Thumbnails: ${formatStorageBytes(storage.thumbnailCacheBytes)} • Image cache: ${formatStorageBytes(storage.imageCacheBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -376,16 +511,222 @@ fun SettingsScreen(
                         ) {
                             Text(text = stringResource(R.string.settings_clear_thumbnails_action))
                         }
-                        if (onOpenDownloads != null) {
-                            FilledTonalButton(
-                                onClick = onOpenDownloads,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_open_downloads_button")
-                            ) {
-                                Text(text = stringResource(R.string.settings_downloads_action))
+                        OutlinedButton(
+                            onClick = { onClearImageCache?.invoke() },
+                            enabled = onClearImageCache != null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_clear_image_cache_button")
+                        ) {
+                            Text(text = "Clear Image Cache")
+                        }
+                    }
+                    if (onOpenDownloads != null) {
+                        FilledTonalButton(
+                            onClick = onOpenDownloads,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_open_downloads_button")
+                        ) {
+                            Text(text = stringResource(R.string.settings_downloads_action))
+                        }
+                    }
+                }
+            }
+
+            // 4b. Background Updates & Sync Card
+            item {
+                val syncPrefs = settingsActionState.updateCheckPreferences
+                val syncContext = androidx.compose.ui.platform.LocalContext.current
+                val requestNotifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                ) { /* Background sync updates local state even without notification permission */ }
+                val requestNotificationsIfMissing: () -> Unit = {
+                    if (
+                        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                        !com.mangaflow.app.core.permission.isNotificationPermissionGranted(syncContext)
+                    ) {
+                        runCatching {
+                            requestNotifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                }
+                val lastCheckText = remember(syncPrefs.lastCheckedAtMillis, syncPrefs.lastNewChaptersCount) {
+                    if (syncPrefs.lastCheckedAtMillis > 0L) {
+                        val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(syncPrefs.lastCheckedAtMillis))
+                        "Last check: $fmt • ${syncPrefs.lastNewChaptersCount} new chapter(s)"
+                    } else {
+                        "No automatic check run yet (notifications only, zero auto-download)"
+                    }
+                }
+                SettingsGroupCard(
+                    icon = androidx.compose.material.icons.Icons.Outlined.Sync,
+                    title = "Background Library Updates",
+                    subtitle = "Periodic new chapter alerts & folder sync (no auto-download)",
+                    modifier = Modifier.testTag("settings_sync_card")
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0 to "Off (Manual)",
+                            12 to "Every 12h",
+                            24 to "Every 24h"
+                        ).forEach { (hours, label) ->
+                            FilterChip(
+                                selected = syncPrefs.intervalHours == hours,
+                                onClick = {
+                                    onSetUpdateSchedule?.invoke(hours, syncPrefs.wifiOnly)
+                                    if (hours > 0) {
+                                        requestNotificationsIfMissing()
+                                    }
+                                },
+                                enabled = onSetUpdateSchedule != null,
+                                label = { Text(text = label) },
+                                modifier = Modifier.testTag("settings_sync_interval_$hours")
+                            )
+                        }
+                    }
+
+                    SettingsToggleRow(
+                        title = "Wi-Fi only background checks",
+                        checked = syncPrefs.wifiOnly,
+                        onCheckedChange = { wifi ->
+                            onSetUpdateSchedule?.invoke(syncPrefs.intervalHours, wifi)
+                        },
+                        testTag = "settings_sync_wifi_only_switch"
+                    )
+
+                    Text(
+                        text = lastCheckText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("settings_sync_last_checked")
+                    )
+
+                    FilledTonalButton(
+                        onClick = {
+                            onCheckUpdatesNow?.invoke()
+                            requestNotificationsIfMissing()
+                        },
+                        enabled = !settingsActionState.isCheckingUpdates && onCheckUpdatesNow != null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_check_updates_now_button")
+                    ) {
+                        Text(
+                            text = if (settingsActionState.isCheckingUpdates) {
+                                "Checking Updates…"
+                            } else {
+                                "Check Updates Now"
+                            }
+                        )
+                    }
+                }
+            }
+
+            // 4c. Watched Local SAF Folders Card
+            item {
+                SettingsGroupCard(
+                    icon = androidx.compose.material.icons.Icons.Outlined.FolderOpen,
+                    title = "Watched Local Folders",
+                    subtitle = "Monitor SAF directories incrementally for new .cbz/.zip or image chapters",
+                    modifier = Modifier.testTag("settings_watched_folders_card")
+                ) {
+                    if (settingsActionState.watchedFolders.isEmpty()) {
+                        Text(
+                            text = "No watched folders added yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_watched_folders_empty")
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            settingsActionState.watchedFolders.forEach { folder ->
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_watched_folder_item_${folder.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = folder.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            val subtitle = when {
+                                                !folder.lastError.isNullOrBlank() -> "Error: ${folder.lastError}"
+                                                folder.lastScannedAt > 0L ->
+                                                    "Last scan: ${folder.lastImportedCount} new chapter(s)"
+                                                else -> "Pending first scan"
+                                            }
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (!folder.lastError.isNullOrBlank()) {
+                                                    MaterialTheme.colorScheme.error
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onSyncWatchedFolder?.invoke(folder.id) },
+                                            enabled = !settingsActionState.isCheckingUpdates && onSyncWatchedFolder != null,
+                                            modifier = Modifier.testTag("settings_watched_folder_sync_${folder.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                                                contentDescription = "Scan folder now"
+                                            )
+                                        }
+                                        Switch(
+                                            checked = folder.isEnabled,
+                                            onCheckedChange = { enabled ->
+                                                onToggleWatchedFolder?.invoke(folder.id, enabled)
+                                            },
+                                            modifier = Modifier.testTag("settings_watched_folder_toggle_${folder.id}")
+                                        )
+                                        IconButton(
+                                            onClick = { onRemoveWatchedFolder?.invoke(folder.id) },
+                                            enabled = onRemoveWatchedFolder != null,
+                                            modifier = Modifier.testTag("settings_watched_folder_remove_${folder.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = androidx.compose.material.icons.Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Remove watched folder",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (onAddWatchedFolder != null) {
+                                watchFolderLauncher.launch(null)
+                            }
+                        },
+                        enabled = onAddWatchedFolder != null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_add_watched_folder_button")
+                    ) {
+                        Text(text = "Add Watched Local Folder")
                     }
                 }
             }
@@ -545,6 +886,33 @@ private fun SettingsGroupCard(
             }
             content()
         }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }
 

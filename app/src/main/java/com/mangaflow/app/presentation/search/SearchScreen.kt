@@ -115,6 +115,7 @@ fun SearchScreen(
     onAddRemoteToLibrary: ((sourceId: String, sourceMangaKey: String) -> Unit)? = null,
     onOpenRemoteMangaDetail: ((sourceId: String, sourceMangaKey: String) -> Unit)? = null,
     onOpenSourceManager: (() -> Unit)? = null,
+    onOpenInAppBrowser: ((sourceId: String, url: String, title: String, allowLocalHttp: Boolean) -> Unit)? = null,
     onDismissActionMessage: (() -> Unit)? = null
 ) {
     // Standalone fallback state (used when SearchScreen is invoked directly in Phase 2 tests/previews)
@@ -455,10 +456,26 @@ fun SearchScreen(
                             }
 
                             ui.remoteWarnings.forEach { warning ->
+                                val canOpenBrowser = warning.requiresBrowserLogin &&
+                                    !warning.baseUrl.isNullOrBlank() &&
+                                    onOpenInAppBrowser != null
                                 SearchNoticeBanner(
                                     message = "${warning.sourceName}: ${warning.message}",
                                     isWarning = true,
                                     onDismiss = null,
+                                    actionLabel = if (canOpenBrowser) "Open Browser" else null,
+                                    onAction = if (canOpenBrowser) {
+                                        {
+                                            onOpenInAppBrowser!!(
+                                                warning.sourceId,
+                                                warning.baseUrl!!,
+                                                warning.sourceName,
+                                                warning.allowLocalCleartextHttp
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier
                                         .padding(horizontal = 16.dp, vertical = 4.dp)
                                         .testTag("search_source_warning_${warning.sourceId}")
@@ -949,7 +966,9 @@ private fun SearchNoticeBanner(
     message: String,
     isWarning: Boolean,
     onDismiss: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
     val containerColor = if (isWarning) {
         MaterialTheme.colorScheme.errorContainer
@@ -988,6 +1007,18 @@ private fun SearchNoticeBanner(
                 color = contentColor,
                 modifier = Modifier.weight(1f)
             )
+            if (actionLabel != null && onAction != null) {
+                TextButton(
+                    onClick = onAction,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = contentColor
+                    )
+                }
+            }
             if (onDismiss != null) {
                 IconButton(
                     onClick = onDismiss,

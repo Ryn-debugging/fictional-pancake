@@ -53,4 +53,10 @@ class RoomCategoryRepository(
             categoryDao.replaceCategoriesForManga(mangaId, categoryIds)
         }
     }
+
+    override suspend fun addCategoriesToManga(mangaId: Long, categoryIds: Set<Long>) {
+        withContext(dispatchers.io) {
+            categoryDao.addCategoriesToManga(mangaId, categoryIds)
+        }
+    }
 }

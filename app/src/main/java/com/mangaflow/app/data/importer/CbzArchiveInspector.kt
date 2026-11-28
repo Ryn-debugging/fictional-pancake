@@ -41,30 +41,37 @@ object CbzArchiveInspector {
             return AppResult.Error("Unable to open archive: ${t.message ?: "I/O error"}", t)
         } ?: return AppResult.Error("Archive stream could not be opened")
 
-        return rawStream.use { stream ->
+        return rawStream.use outer@{ stream ->
             val pushback = PushbackInputStream(stream, 12)
             val header = ByteArray(4)
             val headerRead = try {
                 pushback.read(header)
             } catch (t: Throwable) {
-                return@use AppResult.Error("Failed to read archive header", t)
+                return@outer AppResult.Error("Failed to read archive header", t)
             }
 
             if (headerRead < 4 ||
                 FileFormatValidator.sniffBinaryHeader(header, headerRead) != SupportedLocalFileType.CBZ
             ) {
-                return@use AppResult.Error("Invalid archive file: missing ZIP header signature")
+                return@outer AppResult.Error("Invalid archive file: missing ZIP header signature")
             }
             pushback.unread(header, 0, headerRead)
 
             val imageEntries = mutableListOf<String>()
             var comicInfo: ComicInfoMetadata? = null
             var verifiedAtLeastOneImageHeader = false
+            var totalEntryCount = 0
 
             try {
                 ZipInputStream(pushback).use { zip ->
                     var entry = zip.nextEntry
                     while (entry != null) {
+                        totalEntryCount++
+                        if (totalEntryCount > com.mangaflow.app.core.security.UrlSecurityPolicy.MAX_CBZ_ARCHIVE_ENTRIES) {
+                            return@outer AppResult.Error(
+                                "Archive exceeds maximum supported entry limit (${com.mangaflow.app.core.security.UrlSecurityPolicy.MAX_CBZ_ARCHIVE_ENTRIES} entries)"
+                            )
+                        }
                         val entryName = entry.name.orEmpty()
                         if (!entry.isDirectory && !FileFormatValidator.isSystemJunkEntry(entryName)) {
                             val baseName = entryName.substringAfterLast('/').substringAfterLast('\\')
@@ -87,13 +94,13 @@ object CbzArchiveInspector {
                     }
                 }
             } catch (ze: ZipException) {
-                return@use AppResult.Error("Corrupted archive: ${ze.message ?: "invalid ZIP structure"}", ze)
+                return@outer AppResult.Error("Corrupted archive: ${ze.message ?: "invalid ZIP structure"}", ze)
             } catch (t: Throwable) {
-                return@use AppResult.Error("Malformed or truncated archive: ${t.message ?: "read error"}", t)
+                return@outer AppResult.Error("Malformed or truncated archive: ${t.message ?: "read error"}", t)
             }
 
             if (imageEntries.isEmpty() || !verifiedAtLeastOneImageHeader) {
-                return@use AppResult.Error(
+                return@outer AppResult.Error(
                     "Archive contains no valid JPG, JPEG, PNG, or WEBP image pages"
                 )
             }

@@ -23,5 +23,8 @@ interface MangaRepository {
     suspend fun updateReadingStatus(mangaId: Long, status: ReadingStatus)
     suspend fun setFavorite(mangaId: Long, isFavorite: Boolean)
     suspend fun setInLibrary(mangaId: Long, inLibrary: Boolean)
+    suspend fun countMangaBySource(sourceId: String): Int
+    suspend fun getMangaIdsBySource(sourceId: String): List<Long>
+    suspend fun deleteMangaBySource(sourceId: String)
     suspend fun deleteManga(mangaId: Long)
 }

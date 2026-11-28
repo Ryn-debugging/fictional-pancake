@@ -1,15 +1,24 @@
 package com.mangaflow.app.data.source
 
+import androidx.room.withTransaction
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.core.security.SourceCredentialStore
+import com.mangaflow.app.core.security.UrlSecurityPolicy
+import com.mangaflow.app.data.local.database.MangaFlowDatabase
+import com.mangaflow.app.data.source.connector.AuthorizedJsonSourceConnector
+import com.mangaflow.app.data.source.network.SourceHttpTransport
 import com.mangaflow.app.domain.model.ChapterSourceFormat
 import com.mangaflow.app.domain.model.ChapterUpsertRequest
+import com.mangaflow.app.domain.model.DownloadStatus
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.MangaUpsertRequest
 import com.mangaflow.app.domain.model.ReadingStatus
+import com.mangaflow.app.domain.model.SourceConnectorType
 import com.mangaflow.app.domain.model.SourceKind
 import com.mangaflow.app.domain.repository.CategoryRepository
 import com.mangaflow.app.domain.repository.ChapterRepository
+import com.mangaflow.app.domain.repository.DownloadRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.MangaSourceRepository
 import com.mangaflow.app.domain.source.CachedSourceManga
@@ -17,14 +26,19 @@ import com.mangaflow.app.domain.source.CatalogPage
 import com.mangaflow.app.domain.source.CatalogSearchPage
 import com.mangaflow.app.domain.source.MangaSourceConnector
 import com.mangaflow.app.domain.source.MangaSourceEngine
+import com.mangaflow.app.domain.source.RemoteSourceSaveRequest
 import com.mangaflow.app.domain.source.SourceAvailabilityStatus
 import com.mangaflow.app.domain.source.SourceCatalogEntry
 import com.mangaflow.app.domain.source.SourceConfiguration
+import com.mangaflow.app.domain.source.SourceDeleteMode
+import com.mangaflow.app.domain.source.SourceDeletionImpact
 import com.mangaflow.app.domain.source.SourceError
 import com.mangaflow.app.domain.source.SourceHealthState
+import com.mangaflow.app.domain.source.SourceMetadata
 import com.mangaflow.app.domain.source.SourceSearchOutcome
 import com.mangaflow.app.domain.source.SourceSearchQuery
 import com.mangaflow.app.domain.source.toAppError
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -34,6 +48,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,8 +57,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Thread-safe default implementation of [MangaSourceEngine].
- * Coordinates pluggable [MangaSourceConnector] instances, per-source runtime [SourceConfiguration],
- * availability snapshots, Room `manga_sources` synchronization, and source-isolated persistence.
+ * Coordinates pluggable [MangaSourceConnector] instances, persistent startup rehydration,
+ * encrypted API key resolution via [SourceCredentialStore], runtime [SourceConfiguration],
+ * availability probes, catalog queries, and non-destructive caching.
  */
 class DefaultMangaSourceEngine(
     private val sourceRepository: MangaSourceRepository,
@@ -50,15 +67,23 @@ class DefaultMangaSourceEngine(
     private val chapterRepository: ChapterRepository,
     private val categoryRepository: CategoryRepository,
     private val dispatchers: DispatcherProvider,
-    builtInLocalConnector: MangaSourceConnector? = null
+    builtInLocalConnector: MangaSourceConnector? = null,
+    private val httpTransport: SourceHttpTransport? = null,
+    private val credentialStore: SourceCredentialStore? = null,
+    private val downloadRepository: DownloadRepository? = null,
+    private val downloadsRootDir: File? = null,
+    private val database: MangaFlowDatabase? = null
 ) : MangaSourceEngine {
 
     private val connectors = ConcurrentHashMap<String, MangaSourceConnector>()
     private val configurations = ConcurrentHashMap<String, SourceConfiguration>()
     private val availabilityMap = ConcurrentHashMap<String, SourceAvailabilityStatus>()
+    private val apiKeyPresenceMap = ConcurrentHashMap<String, Boolean>()
     private val registrationOrder = ConcurrentHashMap<String, Int>()
     private val nextSortOrder = AtomicInteger(1)
     private val syncMutex = Mutex()
+    @Volatile
+    private var persistedSourcesRestored = false
 
     private val stateVersion = MutableStateFlow(0L)
 
@@ -96,6 +121,7 @@ class DefaultMangaSourceEngine(
         if (removed) {
             configurations.remove(normalized)
             availabilityMap.remove(normalized)
+            apiKeyPresenceMap.remove(normalized)
             registrationOrder.remove(normalized)
             bumpVersion()
         }
@@ -123,8 +149,14 @@ class DefaultMangaSourceEngine(
                     val existing = sourceRepository.getSourceById(sourceId)
                     val currentConfig = configurations[sourceId]
                     val resolvedEnabled = existing?.isEnabled ?: currentConfig?.isEnabled ?: true
-                    val effectiveConfig = (currentConfig ?: SourceConfiguration(sourceId = sourceId))
-                        .copy(isEnabled = resolvedEnabled)
+                    val effectiveConfig = (currentConfig ?: SourceConfiguration(sourceId = sourceId)).copy(
+                        isEnabled = resolvedEnabled,
+                        timeoutMillis = currentConfig?.timeoutMillis ?: existing?.timeoutMillis ?: 10_000L,
+                        maxPageSize = currentConfig?.maxPageSize ?: existing?.maxPageSize ?: 20,
+                        allowLocalCleartextHttp = currentConfig?.allowLocalCleartextHttp
+                            ?: existing?.allowLocalCleartextHttp
+                            ?: false
+                    )
                     configurations[sourceId] = effectiveConfig
 
                     val order = registrationOrder[sourceId]
@@ -133,7 +165,11 @@ class DefaultMangaSourceEngine(
                         connector.metadata.toDomainSource(
                             isEnabled = resolvedEnabled,
                             sortOrder = existing?.sortOrder ?: order,
-                            createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                            allowLocalCleartextHttp = effectiveConfig.allowLocalCleartextHttp,
+                            timeoutMillis = effectiveConfig.timeoutMillis,
+                            maxPageSize = effectiveConfig.maxPageSize,
+                            isArchived = false
                         )
                     )
                 }
@@ -142,16 +178,429 @@ class DefaultMangaSourceEngine(
         }
     }
 
+    override suspend fun restorePersistedSources() {
+        withContext(dispatchers.io) {
+            syncMutex.withLock {
+                sourceRepository.ensureLocalSourceRegistered()
+                val persistedSources = sourceRepository.getAllSources()
+                for (dbSource in persistedSources) {
+                    val sourceId = dbSource.sourceId.trim()
+                    if (sourceId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true) ||
+                        dbSource.kind == SourceKind.LOCAL
+                    ) {
+                        continue
+                    }
+                    if (dbSource.isArchived) {
+                        connectors.remove(sourceId)
+                        configurations.remove(sourceId)
+                        availabilityMap.remove(sourceId)
+                        apiKeyPresenceMap.remove(sourceId)
+                        registrationOrder.remove(sourceId)
+                        continue
+                    }
+                    val rawBaseUrl = dbSource.baseUrl?.trim()?.trimEnd('/')
+                    if (rawBaseUrl.isNullOrBlank()) continue
+                    val validatedUrl = UrlSecurityPolicy.validateRemoteEndpointUrl(
+                        rawUrl = rawBaseUrl,
+                        allowLocalCleartextHttp = dbSource.allowLocalCleartextHttp
+                    )
+                    if (validatedUrl is AppResult.Error) continue
+
+                    val savedKey = runCatching {
+                        credentialStore?.getApiKey(sourceId)
+                    }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+
+                    val existingInMemConfig = configurations[sourceId]
+                    val resolvedKey = savedKey ?: existingInMemConfig?.apiKeyHeader
+                    apiKeyPresenceMap[sourceId] = !resolvedKey.isNullOrBlank()
+
+                    if (!connectors.containsKey(sourceId) &&
+                        dbSource.kind != SourceKind.LOCAL &&
+                        httpTransport != null
+                    ) {
+                        connectors[sourceId] = buildRemoteConnector(
+                            sourceId = sourceId,
+                            name = dbSource.name.ifBlank { sourceId },
+                            connectorType = dbSource.connectorType,
+                            languageCode = dbSource.languageCode.ifBlank { "multi" },
+                            baseUrl = rawBaseUrl,
+                            transport = httpTransport
+                        )
+                        registrationOrder.putIfAbsent(
+                            sourceId,
+                            dbSource.sortOrder.takeIf { it > 0 } ?: nextSortOrder.getAndIncrement()
+                        )
+                    }
+
+                    configurations[sourceId] = SourceConfiguration(
+                        sourceId = sourceId,
+                        isEnabled = dbSource.isEnabled,
+                        timeoutMillis = dbSource.timeoutMillis.coerceAtLeast(1L),
+                        baseUrlOverride = existingInMemConfig?.baseUrlOverride,
+                        maxPageSize = dbSource.maxPageSize.coerceIn(1, 100),
+                        apiKeyHeader = resolvedKey,
+                        allowLocalCleartextHttp = dbSource.allowLocalCleartextHttp,
+                        connectorConfigJson = dbSource.connectorConfigJson,
+                        useWebViewCookies = dbSource.useWebViewCookies
+                    )
+                }
+                persistedSourcesRestored = true
+                bumpVersion()
+            }
+        }
+    }
+
+    override suspend fun saveRemoteSource(request: RemoteSourceSaveRequest): AppResult<MangaSource> =
+        withContext(dispatchers.io) {
+            val cleanId = request.sourceId.trim()
+            if (cleanId.isEmpty()) {
+                return@withContext AppResult.Error("Source ID is required")
+            }
+            if (cleanId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)) {
+                return@withContext AppResult.Error("'LOCAL' is reserved for built-in Local Storage")
+            }
+            if (cleanId.any { it.isWhitespace() || it.code < 0x20 } || cleanId.length > 64) {
+                return@withContext AppResult.Error("Source ID must not contain whitespace and must be <= 64 characters")
+            }
+            val cleanName = request.name.trim()
+            if (cleanName.isEmpty()) {
+                return@withContext AppResult.Error("Display Name is required")
+            }
+            val cleanUrl = request.baseUrl.trim().trimEnd('/')
+            when (
+                val urlValidation = UrlSecurityPolicy.validateRemoteEndpointUrl(
+                    rawUrl = cleanUrl,
+                    allowLocalCleartextHttp = request.allowLocalCleartextHttp
+                )
+            ) {
+                is AppResult.Error -> return@withContext urlValidation
+                is AppResult.Success -> Unit
+            }
+            val normalizedAuth = when (
+                val authValidation = UrlSecurityPolicy.validateAuthorizationHeaderInput(request.apiKeyInput)
+            ) {
+                is AppResult.Error -> return@withContext authValidation
+                is AppResult.Success -> authValidation.data
+            }
+
+            val transport = httpTransport
+                ?: return@withContext AppResult.Error("HTTP transport is not configured")
+
+            val cleanLang = request.languageCode.trim().ifBlank { "multi" }
+            val safeTimeout = request.timeoutMillis.coerceIn(1L, 60_000L)
+            val safePageSize = request.maxPageSize.coerceIn(1, 100)
+
+            syncMutex.withLock {
+                sourceRepository.ensureLocalSourceRegistered()
+                val existingDb = sourceRepository.getSourceById(cleanId)
+
+                val resolvedApiKey: String? = when {
+                    request.clearApiKey -> {
+                        credentialStore?.removeApiKey(cleanId)
+                        null
+                    }
+                    normalizedAuth != null -> {
+                        credentialStore?.saveApiKey(cleanId, normalizedAuth)
+                        normalizedAuth
+                    }
+                    existingDb != null && !request.replaceApiKey -> {
+                        runCatching { credentialStore?.getApiKey(cleanId) }.getOrNull()
+                            ?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: configurations[cleanId]?.apiKeyHeader
+                    }
+                    existingDb != null -> {
+                        // Editing existing source with blank input keeps stored token unless clearApiKey is set
+                        runCatching { credentialStore?.getApiKey(cleanId) }.getOrNull()
+                            ?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: configurations[cleanId]?.apiKeyHeader
+                    }
+                    else -> null
+                }
+
+                val sortOrder = existingDb?.sortOrder?.takeIf { it > 0 }
+                    ?: registrationOrder[cleanId]
+                    ?: nextSortOrder.getAndIncrement()
+                val createdAt = existingDb?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
+                val normalizedConfigJson = request.connectorConfigJson
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && it.length <= 16_384 }
+                val persisted = MangaSource(
+                    sourceId = cleanId,
+                    name = cleanName,
+                    kind = SourceKind.AUTHORIZED_REMOTE,
+                    languageCode = cleanLang,
+                    baseUrl = cleanUrl,
+                    isEnabled = request.isEnabled,
+                    sortOrder = sortOrder,
+                    createdAt = createdAt,
+                    connectorType = request.connectorType,
+                    allowLocalCleartextHttp = request.allowLocalCleartextHttp,
+                    timeoutMillis = safeTimeout,
+                    maxPageSize = safePageSize,
+                    isArchived = false,
+                    connectorConfigJson = normalizedConfigJson,
+                    useWebViewCookies = request.useWebViewCookies
+                )
+                sourceRepository.upsertSource(persisted)
+
+                connectors[cleanId] = buildRemoteConnector(
+                    sourceId = cleanId,
+                    name = cleanName,
+                    connectorType = request.connectorType,
+                    languageCode = cleanLang,
+                    baseUrl = cleanUrl,
+                    transport = transport
+                )
+                registrationOrder[cleanId] = sortOrder
+                configurations[cleanId] = SourceConfiguration(
+                    sourceId = cleanId,
+                    isEnabled = request.isEnabled,
+                    timeoutMillis = safeTimeout,
+                    maxPageSize = safePageSize,
+                    apiKeyHeader = resolvedApiKey,
+                    allowLocalCleartextHttp = request.allowLocalCleartextHttp,
+                    connectorConfigJson = normalizedConfigJson,
+                    useWebViewCookies = request.useWebViewCookies
+                )
+                apiKeyPresenceMap[cleanId] = !resolvedApiKey.isNullOrBlank()
+                if (request.isEnabled && availabilityMap[cleanId]?.state == SourceHealthState.DISABLED) {
+                    availabilityMap.remove(cleanId)
+                }
+                persistedSourcesRestored = true
+                bumpVersion()
+                AppResult.Success(persisted)
+            }
+        }
+
+    override suspend fun testRemoteConnection(request: RemoteSourceSaveRequest): SourceAvailabilityStatus =
+        withContext(dispatchers.io) {
+            val cleanUrl = request.baseUrl.trim().trimEnd('/')
+            when (
+                val urlValidation = UrlSecurityPolicy.validateRemoteEndpointUrl(
+                    rawUrl = cleanUrl,
+                    allowLocalCleartextHttp = request.allowLocalCleartextHttp
+                )
+            ) {
+                is AppResult.Error -> {
+                    return@withContext SourceAvailabilityStatus(
+                        state = SourceHealthState.ERROR,
+                        message = urlValidation.message
+                    )
+                }
+                is AppResult.Success -> Unit
+            }
+            val normalizedAuth = when (
+                val authValidation = UrlSecurityPolicy.validateAuthorizationHeaderInput(request.apiKeyInput)
+            ) {
+                is AppResult.Error -> {
+                    return@withContext SourceAvailabilityStatus(
+                        state = SourceHealthState.UNAUTHORIZED,
+                        message = authValidation.message
+                    )
+                }
+                is AppResult.Success -> authValidation.data
+            }
+
+            val transport = httpTransport ?: return@withContext SourceAvailabilityStatus(
+                state = SourceHealthState.ERROR,
+                message = "HTTP transport is not available"
+            )
+            val cleanId = request.sourceId.trim().ifBlank { "CONNECTION_TEST" }
+            val existingSavedKey = if (!request.clearApiKey && normalizedAuth == null && cleanId != "CONNECTION_TEST") {
+                configurations[cleanId]?.apiKeyHeader
+                    ?: runCatching { credentialStore?.getApiKey(cleanId) }.getOrNull()
+                        ?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            val effectiveKey = if (request.clearApiKey) null else (normalizedAuth ?: existingSavedKey)
+
+            val tempConnector = buildRemoteConnector(
+                sourceId = cleanId,
+                name = request.name.trim().ifBlank { cleanId },
+                connectorType = request.connectorType,
+                languageCode = request.languageCode.trim().ifBlank { "multi" },
+                baseUrl = cleanUrl,
+                transport = transport
+            )
+            val tempConfig = SourceConfiguration(
+                sourceId = cleanId,
+                isEnabled = true,
+                timeoutMillis = request.timeoutMillis.coerceIn(1L, 60_000L),
+                maxPageSize = request.maxPageSize.coerceIn(1, 100),
+                apiKeyHeader = effectiveKey,
+                allowLocalCleartextHttp = request.allowLocalCleartextHttp,
+                connectorConfigJson = request.connectorConfigJson?.trim()?.takeIf { it.isNotEmpty() },
+                useWebViewCookies = request.useWebViewCookies
+            )
+            tempConnector.checkAvailability(tempConfig)
+        }
+
+    private fun buildRemoteConnector(
+        sourceId: String,
+        name: String,
+        connectorType: SourceConnectorType,
+        languageCode: String,
+        baseUrl: String?,
+        transport: SourceHttpTransport
+    ): MangaSourceConnector = when (connectorType) {
+        SourceConnectorType.AUTHORIZED_JSON,
+        SourceConnectorType.LOCAL -> {
+            val metadata = SourceMetadata(
+                sourceId = sourceId,
+                name = name,
+                kind = SourceKind.AUTHORIZED_REMOTE,
+                connectorType = SourceConnectorType.AUTHORIZED_JSON,
+                languageCode = languageCode,
+                baseUrl = baseUrl,
+                version = "1.0.0",
+                description = "Authorized JSON catalog endpoint (${baseUrl.orEmpty()})",
+                supportsSearch = true,
+                supportsFilters = true,
+                isBuiltIn = false
+            )
+            AuthorizedJsonSourceConnector(
+                metadata = metadata,
+                httpTransport = transport
+            )
+        }
+        SourceConnectorType.MANGADEX_API -> com.mangaflow.app.data.source.connector.MangaDexSourceConnector(
+            sourceId = sourceId,
+            sourceName = name,
+            baseUrl = baseUrl,
+            languageCode = languageCode,
+            httpTransport = transport
+        )
+        SourceConnectorType.OPDS_CATALOG -> com.mangaflow.app.data.source.connector.OpdsCatalogSourceConnector(
+            sourceId = sourceId,
+            sourceName = name,
+            baseUrl = baseUrl,
+            languageCode = languageCode,
+            httpTransport = transport
+        )
+        SourceConnectorType.CUSTOM_JSON -> com.mangaflow.app.data.source.connector.CustomJsonMappingConnector(
+            sourceId = sourceId,
+            sourceName = name,
+            baseUrl = baseUrl,
+            languageCode = languageCode,
+            httpTransport = transport
+        )
+        SourceConnectorType.HTML_SELECTOR -> com.mangaflow.app.data.source.connector.HtmlSelectorSourceConnector(
+            sourceId = sourceId,
+            sourceName = name,
+            baseUrl = baseUrl,
+            languageCode = languageCode,
+            httpTransport = transport
+        )
+    }
+
+    override suspend fun getSourceDeletionImpact(sourceId: String): SourceDeletionImpact =
+        withContext(dispatchers.io) {
+            val cleanId = sourceId.trim()
+            val mangaIds = mangaRepository.getMangaIdsBySource(cleanId)
+            val mangaIdSet = mangaIds.toSet()
+            val downloadedCount = if (mangaIdSet.isEmpty() || downloadRepository == null) {
+                0
+            } else {
+                downloadRepository.observeAllDownloads().first().count { dl ->
+                    dl.mangaId in mangaIdSet && (
+                        dl.status == DownloadStatus.COMPLETED ||
+                            dl.status == DownloadStatus.DOWNLOADING ||
+                            dl.status == DownloadStatus.PAUSED
+                        )
+                }
+            }
+            SourceDeletionImpact(
+                sourceId = cleanId,
+                savedMangaCount = mangaIds.size,
+                downloadedChaptersCount = downloadedCount
+            )
+        }
+
+    override suspend fun deleteOrDisconnectSource(
+        sourceId: String,
+        mode: SourceDeleteMode
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        val cleanId = sourceId.trim()
+        if (cleanId.isEmpty()) {
+            return@withContext AppResult.Error("Source ID must not be blank")
+        }
+        if (cleanId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)) {
+            return@withContext AppResult.Error("Built-in Local Storage cannot be deleted")
+        }
+
+        syncMutex.withLock {
+            when (mode) {
+                SourceDeleteMode.DISCONNECT_KEEP_OFFLINE -> {
+                    val existing = sourceRepository.getSourceById(cleanId)
+                    if (existing != null) {
+                        sourceRepository.setSourceArchivedAndEnabled(
+                            sourceId = cleanId,
+                            archived = true,
+                            enabled = false
+                        )
+                    }
+                    runCatching { credentialStore?.removeApiKey(cleanId) }
+                    connectors.remove(cleanId)
+                    configurations.remove(cleanId)
+                    availabilityMap.remove(cleanId)
+                    apiKeyPresenceMap.remove(cleanId)
+                    registrationOrder.remove(cleanId)
+                    bumpVersion()
+                    AppResult.Success(Unit)
+                }
+                SourceDeleteMode.PURGE_ALL_DATA -> {
+                    val mangaIds = mangaRepository.getMangaIdsBySource(cleanId)
+                    val root = downloadsRootDir
+                    if (root != null) {
+                        for (mangaId in mangaIds) {
+                            val dir = File(root, "manga_$mangaId")
+                            if (dir.exists() && UrlSecurityPolicy.isFileInsideDirectory(dir, root)) {
+                                dir.deleteRecursively()
+                            }
+                        }
+                    }
+                    if (database != null) {
+                        database.withTransaction {
+                            mangaRepository.deleteMangaBySource(cleanId)
+                            sourceRepository.deleteSource(cleanId)
+                        }
+                    } else {
+                        mangaRepository.deleteMangaBySource(cleanId)
+                        sourceRepository.deleteSource(cleanId)
+                    }
+                    runCatching { credentialStore?.removeApiKey(cleanId) }
+                    connectors.remove(cleanId)
+                    configurations.remove(cleanId)
+                    availabilityMap.remove(cleanId)
+                    apiKeyPresenceMap.remove(cleanId)
+                    registrationOrder.remove(cleanId)
+                    bumpVersion()
+                    AppResult.Success(Unit)
+                }
+            }
+        }
+    }
+
     override suspend fun getConfiguration(sourceId: String): SourceConfiguration? =
         withContext(dispatchers.io) {
+            ensurePersistedSourcesRestored()
             val normalized = sourceId.trim()
             val connector = connectors[normalized] ?: return@withContext null
             val existing = configurations[normalized]
             val persisted = sourceRepository.getSourceById(normalized)
-            val resolved = (existing ?: SourceConfiguration(sourceId = connector.metadata.sourceId))
-                .let { cfg ->
-                    if (persisted != null) cfg.copy(isEnabled = persisted.isEnabled) else cfg
+            val resolved = (existing ?: SourceConfiguration(sourceId = connector.metadata.sourceId)).let { cfg ->
+                if (persisted != null) {
+                    cfg.copy(
+                        isEnabled = persisted.isEnabled,
+                        timeoutMillis = persisted.timeoutMillis.coerceAtLeast(1L),
+                        maxPageSize = persisted.maxPageSize.coerceIn(1, 100),
+                        allowLocalCleartextHttp = persisted.allowLocalCleartextHttp
+                    )
+                } else {
+                    cfg
                 }
+            }
             configurations[normalized] = resolved
             resolved
         }
@@ -164,13 +613,25 @@ class DefaultMangaSourceEngine(
             if (connector != null) {
                 val existing = sourceRepository.getSourceById(normalized)
                 if (existing != null) {
-                    sourceRepository.setSourceEnabled(normalized, configuration.isEnabled)
+                    sourceRepository.upsertSource(
+                        existing.copy(
+                            isEnabled = configuration.isEnabled,
+                            allowLocalCleartextHttp = configuration.allowLocalCleartextHttp,
+                            timeoutMillis = configuration.timeoutMillis.coerceAtLeast(1L),
+                            maxPageSize = configuration.maxPageSize.coerceIn(1, 100),
+                            isArchived = false
+                        )
+                    )
                 } else {
                     sourceRepository.upsertSource(
                         connector.metadata.toDomainSource(
                             isEnabled = configuration.isEnabled,
                             sortOrder = registrationOrder[normalized] ?: 10,
-                            createdAt = System.currentTimeMillis()
+                            createdAt = System.currentTimeMillis(),
+                            allowLocalCleartextHttp = configuration.allowLocalCleartextHttp,
+                            timeoutMillis = configuration.timeoutMillis,
+                            maxPageSize = configuration.maxPageSize,
+                            isArchived = false
                         )
                     )
                 }
@@ -186,36 +647,61 @@ class DefaultMangaSourceEngine(
         }
     }
 
-    override fun observeSourceCatalogEntries(): Flow<List<SourceCatalogEntry>> =
-        combine(
+    override fun observeSourceCatalogEntries(): Flow<List<SourceCatalogEntry>> {
+        val downloadsFlow = downloadRepository?.observeAllDownloads() ?: flowOf(emptyList())
+        return combine(
             sourceRepository.observeSources(onlyEnabled = false),
-            stateVersion
-        ) { dbSources, _ ->
+            stateVersion,
+            downloadsFlow
+        ) { dbSources, _, downloads ->
             val dbById = dbSources.associateBy { it.sourceId }
+            val activeDownloadsByManga = downloads.filter { dl ->
+                dl.status == DownloadStatus.COMPLETED ||
+                    dl.status == DownloadStatus.DOWNLOADING ||
+                    dl.status == DownloadStatus.PAUSED
+            }.groupBy { it.mangaId }
+
             getRegisteredConnectors().map { connector ->
                 val id = connector.metadata.sourceId
                 val dbSource = dbById[id]
                 val config = (configurations[id] ?: SourceConfiguration(sourceId = id)).let { cfg ->
-                    if (dbSource != null) cfg.copy(isEnabled = dbSource.isEnabled) else cfg
+                    if (dbSource != null) {
+                        cfg.copy(
+                            isEnabled = dbSource.isEnabled,
+                            timeoutMillis = dbSource.timeoutMillis.coerceAtLeast(1L),
+                            maxPageSize = dbSource.maxPageSize.coerceIn(1, 100),
+                            allowLocalCleartextHttp = dbSource.allowLocalCleartextHttp
+                        )
+                    } else {
+                        cfg
+                    }
                 }
-                val availability = if (!config.isEnabled) {
-                    SourceAvailabilityStatus(
+                val availability = when {
+                    !config.isEnabled -> SourceAvailabilityStatus(
                         state = SourceHealthState.DISABLED,
                         checkedAtMillis = System.currentTimeMillis(),
                         message = "Source '$id' is disabled"
                     )
-                } else {
-                    availabilityMap[id]
+                    availabilityMap[id]?.state == SourceHealthState.DISABLED -> null
+                    else -> availabilityMap[id]
                 }
+                val mangaIds = mangaRepository.getMangaIdsBySource(id)
+                val downloadedCount = mangaIds.sumOf { mId -> activeDownloadsByManga[mId]?.size ?: 0 }
+                val hasKey = apiKeyPresenceMap[id] ?: !config.apiKeyHeader.isNullOrBlank()
                 SourceCatalogEntry(
                     metadata = connector.metadata,
                     configuration = config,
-                    availability = availability
+                    availability = availability,
+                    hasApiKey = hasKey,
+                    savedMangaCount = mangaIds.size,
+                    downloadedChaptersCount = downloadedCount
                 )
             }
         }.flowOn(dispatchers.io)
+    }
 
     override suspend fun checkSourceAvailability(sourceId: String): SourceAvailabilityStatus {
+        ensurePersistedSourcesRestored()
         val normalized = sourceId.trim()
         val connector = connectors[normalized]
             ?: return SourceAvailabilityStatus(
@@ -240,6 +726,7 @@ class DefaultMangaSourceEngine(
         sourceId: String,
         query: SourceSearchQuery
     ): AppResult<CatalogSearchPage> {
+        ensurePersistedSourcesRestored()
         val normalized = sourceId.trim()
         val connector = connectors[normalized]
             ?: return SourceError.NotFound("Source connector '$normalized'").toAppError()
@@ -252,21 +739,24 @@ class DefaultMangaSourceEngine(
 
     override suspend fun searchAllEnabledSources(
         query: SourceSearchQuery
-    ): List<SourceSearchOutcome> = coroutineScope {
-        val registered = getRegisteredConnectors()
-        registered.mapNotNull { connector ->
-            val config = resolveEffectiveConfiguration(connector.metadata.sourceId)
-            if (!config.isEnabled || !connector.metadata.supportsSearch) {
-                null
-            } else {
-                async(dispatchers.io) {
-                    SourceSearchOutcome(
-                        metadata = connector.metadata,
-                        result = connector.searchManga(query, config)
-                    )
+    ): List<SourceSearchOutcome> {
+        ensurePersistedSourcesRestored()
+        return coroutineScope {
+            val registered = getRegisteredConnectors()
+            registered.mapNotNull { connector ->
+                val config = resolveEffectiveConfiguration(connector.metadata.sourceId)
+                if (!config.isEnabled || !connector.metadata.supportsSearch) {
+                    null
+                } else {
+                    async(dispatchers.io) {
+                        SourceSearchOutcome(
+                            metadata = connector.metadata,
+                            result = connector.searchManga(query, config)
+                        )
+                    }
                 }
-            }
-        }.awaitAll()
+            }.awaitAll()
+        }
     }
 
     override suspend fun fetchAndCacheMangaDetails(
@@ -274,6 +764,7 @@ class DefaultMangaSourceEngine(
         sourceMangaKey: String,
         addToLibrary: Boolean
     ): AppResult<CachedSourceManga> = withContext(dispatchers.io) {
+        ensurePersistedSourcesRestored()
         val normalizedSourceId = sourceId.trim()
         val normalizedMangaKey = sourceMangaKey.trim()
         val connector = connectors[normalizedSourceId]
@@ -347,7 +838,11 @@ class DefaultMangaSourceEngine(
                 .map { genre -> categoryRepository.createCategory(genre) }
                 .toSet()
             if (categoryIds.isNotEmpty()) {
-                categoryRepository.setCategoriesForManga(mangaId, categoryIds)
+                if (existingManga == null) {
+                    categoryRepository.setCategoriesForManga(mangaId, categoryIds)
+                } else {
+                    categoryRepository.addCategoriesToManga(mangaId, categoryIds)
+                }
             }
         }
 
@@ -391,6 +886,7 @@ class DefaultMangaSourceEngine(
         sourceId: String,
         sourceChapterKey: String
     ): AppResult<List<CatalogPage>> {
+        ensurePersistedSourcesRestored()
         val normalized = sourceId.trim()
         val connector = connectors[normalized]
             ?: return SourceError.NotFound("Source connector '$normalized'").toAppError()
@@ -401,11 +897,24 @@ class DefaultMangaSourceEngine(
         return connector.getPageList(sourceChapterKey.trim(), config)
     }
 
+    private suspend fun ensurePersistedSourcesRestored() {
+        if (!persistedSourcesRestored) {
+            restorePersistedSources()
+        }
+    }
+
     private suspend fun resolveEffectiveConfiguration(sourceId: String): SourceConfiguration {
         val inMemory = configurations[sourceId] ?: SourceConfiguration(sourceId = sourceId)
         val persisted = sourceRepository.getSourceById(sourceId)
-        val effective = if (persisted != null && persisted.isEnabled != inMemory.isEnabled) {
-            inMemory.copy(isEnabled = persisted.isEnabled)
+        val effective = if (persisted != null) {
+            inMemory.copy(
+                isEnabled = persisted.isEnabled,
+                timeoutMillis = persisted.timeoutMillis.coerceAtLeast(1L),
+                maxPageSize = persisted.maxPageSize.coerceIn(1, 100),
+                allowLocalCleartextHttp = persisted.allowLocalCleartextHttp,
+                connectorConfigJson = persisted.connectorConfigJson ?: inMemory.connectorConfigJson,
+                useWebViewCookies = persisted.useWebViewCookies || inMemory.useWebViewCookies
+            )
         } else {
             inMemory
         }

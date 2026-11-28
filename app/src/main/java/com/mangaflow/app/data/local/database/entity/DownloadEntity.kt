@@ -57,6 +57,9 @@ data class DownloadEntity(
     @ColumnInfo(name = "error_message")
     val errorMessage: String? = null,
 
+    @ColumnInfo(name = "attempt_count", defaultValue = "0")
+    val attemptCount: Int = 0,
+
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
 

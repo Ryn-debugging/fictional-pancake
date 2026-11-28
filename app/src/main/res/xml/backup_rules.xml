@@ -5,4 +5,6 @@
     <include domain="file" path="." />
     <exclude domain="file" path="thumbnails/" />
     <exclude domain="file" path="downloads/" />
+    <exclude domain="file" path="security/" />
+    <exclude domain="file" path="search_history.json" />
 </full-backup-content>

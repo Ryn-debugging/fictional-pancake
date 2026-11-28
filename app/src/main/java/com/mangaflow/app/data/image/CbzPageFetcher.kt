@@ -11,13 +11,13 @@ import coil.fetch.SourceResult
 import coil.key.Keyer
 import coil.map.Mapper
 import coil.request.Options
+import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.core.util.FileFormatValidator
+import com.mangaflow.app.data.importer.CbzRandomAccess
 import com.mangaflow.app.domain.model.ReaderPageSource
 import java.io.File
 import java.io.FileInputStream
-import java.io.IOException
 import java.io.InputStream
-import java.util.zip.ZipInputStream
 import okio.Buffer
 
 /**
@@ -37,8 +37,9 @@ class CbzPageKeyer : Keyer<ReaderPageSource.CbzEntry> {
 }
 
 /**
- * Custom Coil [Fetcher] streaming a single requested `ZipEntry` from a `.cbz` archive on demand
- * without extracting the entire comic archive to disk or memory.
+ * Custom Coil [Fetcher] reading a single requested `ZipEntry` from a `.cbz` archive using
+ * O(1) Central Directory random access on seekable files/SAF FileDescriptors (with safe
+ * sequential `ZipInputStream` fallback for non-seekable streams), enforcing entry & byte limits.
  */
 class CbzPageFetcher(
     private val context: Context,
@@ -47,41 +48,14 @@ class CbzPageFetcher(
 
     override suspend fun fetch(): FetchResult {
         val archiveUri = Uri.parse(data.archiveUri)
-        val inputStream = openUriStream(context, archiveUri)
-            ?: throw IOException("Unable to open CBZ archive URI: ${data.archiveUri}")
+        val pageBytes = CbzRandomAccess.readEntryBytes(
+            context = context,
+            archiveUri = archiveUri,
+            entryPath = data.entryPath,
+            maxBytes = MAX_PAGE_BYTES
+        )
 
-        val pageBuffer = Buffer()
-        var found = false
-
-        inputStream.use { raw ->
-            ZipInputStream(raw).use { zip ->
-                var entry = zip.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory && entry.name == data.entryPath) {
-                        val chunk = ByteArray(8 * 1024)
-                        var totalBytes = 0L
-                        while (true) {
-                            val read = zip.read(chunk)
-                            if (read <= 0) break
-                            totalBytes += read
-                            if (totalBytes > MAX_PAGE_BYTES) {
-                                throw IOException("CBZ page exceeds maximum safe size")
-                            }
-                            pageBuffer.write(chunk, 0, read)
-                        }
-                        found = true
-                        break
-                    }
-                    zip.closeEntry()
-                    entry = zip.nextEntry
-                }
-            }
-        }
-
-        if (!found || pageBuffer.size == 0L) {
-            throw IOException("Page entry '${data.entryPath}' not found in CBZ archive")
-        }
-
+        val pageBuffer = Buffer().write(pageBytes)
         return SourceResult(
             source = ImageSource(source = pageBuffer, context = context),
             mimeType = FileFormatValidator.mimeTypeForFilename(data.entryPath),
@@ -100,14 +74,26 @@ class CbzPageFetcher(
     }
 
     companion object {
-        private const val MAX_PAGE_BYTES = 48L * 1024L * 1024L // 48 MiB per page cap
+        private const val MAX_PAGE_BYTES = UrlSecurityPolicy.MAX_IMAGE_OR_PAGE_BYTES // 32 MiB per page cap
 
         internal fun openUriStream(context: Context, uri: Uri): InputStream? = when (uri.scheme) {
-            "file" -> uri.path?.let { path ->
-                val file = File(path)
-                if (file.isFile && file.canRead()) FileInputStream(file) else null
+            "file" -> {
+                if (!UrlSecurityPolicy.isLocalFileUriAllowed(
+                        uri = uri,
+                        context = context,
+                        allowExternalLocalFiles = true
+                    )
+                ) {
+                    null
+                } else {
+                    uri.path?.let { path ->
+                        val file = File(path)
+                        if (file.isFile && file.canRead()) FileInputStream(file) else null
+                    }
+                }
             }
-            else -> context.contentResolver.openInputStream(uri)
+            "content" -> context.contentResolver.openInputStream(uri)
+            else -> null
         }
     }
 }

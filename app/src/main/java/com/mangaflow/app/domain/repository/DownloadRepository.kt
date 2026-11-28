@@ -8,6 +8,11 @@ import kotlinx.coroutines.flow.Flow
  * Foundational repository contract managing the offline download queue for authorized sources.
  */
 interface DownloadRepository {
+    suspend fun setAttemptCount(chapterId: Long, attemptCount: Int)
+    suspend fun resetStaleDownloading(): Int
+    suspend fun getPendingDownloads(): List<DownloadItem>
+    suspend fun getPausedDownloads(): List<DownloadItem>
+
     fun observeAllDownloads(): Flow<List<DownloadItem>>
     fun observeDownloadsForManga(mangaId: Long): Flow<List<DownloadItem>>
     suspend fun getDownloadForChapter(chapterId: Long): DownloadItem?

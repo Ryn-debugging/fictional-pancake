@@ -19,4 +19,9 @@ interface LocalImportRepository {
      * either direct page images or child chapter subfolders / `.cbz` archives.
      */
     suspend fun importFolderTree(treeUri: Uri): AppResult<ImportSummary>
+
+    /**
+     * Incrementally synchronizes a persisted watched SAF folder without duplicating already-imported chapters.
+     */
+    suspend fun syncWatchedFolder(treeUri: Uri): AppResult<ImportSummary> = importFolderTree(treeUri)
 }

@@ -19,6 +19,43 @@ enum class LibraryLayoutMode {
 }
 
 /**
+ * Persistent user preferences governing Library browsing & Detail chapter ordering.
+ */
+data class LibraryPreferences(
+    val layoutMode: LibraryLayoutMode = LibraryLayoutMode.GRID,
+    val sortOption: LibrarySortOption = LibrarySortOption.LAST_READ,
+    val chapterSortAscending: Boolean = true
+)
+
+/**
+ * Persistent settings governing periodic background library & watched-folder sync checks.
+ */
+data class UpdateCheckPreferences(
+    val intervalHours: Int = 0,
+    val wifiOnly: Boolean = true,
+    val lastCheckedAtMillis: Long = 0L,
+    val lastNewChaptersCount: Int = 0
+) {
+    fun normalized(): UpdateCheckPreferences = copy(
+        intervalHours = when (intervalHours) {
+            12, 24 -> intervalHours
+            else -> 0
+        },
+        lastCheckedAtMillis = lastCheckedAtMillis.coerceAtLeast(0L),
+        lastNewChaptersCount = lastNewChaptersCount.coerceAtLeast(0)
+    )
+}
+
+/**
+ * Filter chips available on the Manga Detail chapter list.
+ */
+enum class ChapterFilterMode(val displayName: String) {
+    ALL("All"),
+    UNREAD("Unread"),
+    DOWNLOADED("Downloaded")
+}
+
+/**
  * Library & Search sorting criteria.
  */
 enum class LibrarySortOption(val displayName: String) {

@@ -196,6 +196,15 @@ interface MangaDao {
     @Query("UPDATE manga SET in_library = :inLibrary, updated_at = :updatedAt WHERE id = :mangaId")
     suspend fun updateInLibrary(mangaId: Long, inLibrary: Boolean, updatedAt: Long)
 
+    @Query("SELECT COUNT(*) FROM manga WHERE source_id = :sourceId")
+    suspend fun countBySource(sourceId: String): Int
+
+    @Query("SELECT id FROM manga WHERE source_id = :sourceId")
+    suspend fun getIdsBySource(sourceId: String): List<Long>
+
+    @Query("DELETE FROM manga WHERE source_id = :sourceId")
+    suspend fun deleteBySourceId(sourceId: String)
+
     @Query("DELETE FROM manga WHERE id = :mangaId")
     suspend fun deleteById(mangaId: Long)
 }

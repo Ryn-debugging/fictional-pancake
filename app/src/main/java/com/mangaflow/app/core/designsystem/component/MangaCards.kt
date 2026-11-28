@@ -1,5 +1,8 @@
 package com.mangaflow.app.core.designsystem.component
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -27,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,22 +40,36 @@ import com.mangaflow.app.domain.model.MangaItem
 
 /**
  * Rounded portrait manga grid card displaying cover artwork, status badge, unread count,
- * favorite indicator, title, author, and reading progress bar.
+ * favorite indicator, multi-select state, title, author, and reading progress bar.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MangaGridCard(
     manga: MangaItem,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false
 ) {
+    val cardShape = MaterialTheme.shapes.large
     Card(
-        onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("manga_grid_card_${manga.id}"),
-        shape = MaterialTheme.shapes.large,
+        shape = cardShape,
+        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         )
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -81,33 +101,57 @@ fun MangaGridCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (manga.isFavorite) {
+                    if (isSelectionMode) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Favorite,
-                                contentDescription = "Favorite",
-                                tint = MaterialTheme.colorScheme.tertiary,
+                                imageVector = if (isSelected) {
+                                    Icons.Filled.CheckCircle
+                                } else {
+                                    Icons.Outlined.RadioButtonUnchecked
+                                },
+                                contentDescription = if (isSelected) "Selected" else "Not selected",
+                                tint = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier
-                                    .padding(5.dp)
-                                    .size(14.dp)
+                                    .padding(3.dp)
+                                    .size(18.dp)
                             )
                         }
-                    }
+                    } else {
+                        if (manga.isFavorite) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Favorite,
+                                    contentDescription = "Favorite",
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier
+                                        .padding(5.dp)
+                                        .size(14.dp)
+                                )
+                            }
+                        }
 
-                    if (manga.unreadChapters > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary
-                        ) {
-                            Text(
-                                text = manga.unreadChapters.toString(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
+                        if (manga.unreadChapters > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary
+                            ) {
+                                Text(
+                                    text = manga.unreadChapters.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -149,20 +193,34 @@ fun MangaGridCard(
 /**
  * Horizontal list row card for Library list mode, Search results, and Recently Added sections.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MangaListRowCard(
     manga: MangaItem,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false
 ) {
+    val cardShape = MaterialTheme.shapes.large
     Card(
-        onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .testTag("manga_list_card_${manga.id}"),
-        shape = MaterialTheme.shapes.large,
+        shape = cardShape,
+        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         )
     ) {
         Row(
@@ -192,13 +250,34 @@ fun MangaListRowCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ReadingStatusBadge(status = manga.status)
-                    if (manga.isFavorite) {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = "Favorite",
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (manga.isFavorite) {
+                            Icon(
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = "Favorite",
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        if (isSelectionMode) {
+                            Icon(
+                                imageVector = if (isSelected) {
+                                    Icons.Filled.CheckCircle
+                                } else {
+                                    Icons.Outlined.RadioButtonUnchecked
+                                },
+                                contentDescription = if (isSelected) "Selected" else "Not selected",
+                                tint = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
 

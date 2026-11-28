@@ -41,6 +41,7 @@ fun MangaFlowApp(
     onSelectReaderMode: (ReaderMode) -> Unit = {},
     onSelectReadingDirection: (ReadingDirection) -> Unit = {},
     onSelectReaderBackground: (ReaderBackground) -> Unit = {},
+    onUpdateReaderPreferences: (ReaderPreferences) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {},
     appState: MangaFlowAppState = rememberMangaFlowAppState()
@@ -73,6 +74,7 @@ fun MangaFlowApp(
             onSelectReaderMode = onSelectReaderMode,
             onSelectReadingDirection = onSelectReadingDirection,
             onSelectReaderBackground = onSelectReaderBackground,
+            onUpdateReaderPreferences = onUpdateReaderPreferences,
             isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
             onTogglePreviewShowcase = onTogglePreviewShowcase,
             modifier = Modifier

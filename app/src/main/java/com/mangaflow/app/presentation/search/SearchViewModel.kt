@@ -18,6 +18,7 @@ import com.mangaflow.app.domain.source.CatalogMangaSummary
 import com.mangaflow.app.domain.source.MangaSourceEngine
 import com.mangaflow.app.domain.source.SourceCatalogEntry
 import com.mangaflow.app.domain.source.SourceSearchQuery
+import com.mangaflow.app.domain.source.sourceErrorOrNull
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,10 @@ data class RemoteSearchHit(
 data class SourceSearchWarning(
     val sourceId: String,
     val sourceName: String,
-    val message: String
+    val message: String,
+    val baseUrl: String? = null,
+    val requiresBrowserLogin: Boolean = false,
+    val allowLocalCleartextHttp: Boolean = false
 )
 
 /**
@@ -567,10 +571,16 @@ class SearchViewModel(
                         }
 
                         is AppResult.Error -> {
+                            val srcCfg = runCatching { engine.getConfiguration(connector.metadata.sourceId) }.getOrNull()
+                            val needsBrowser = res.sourceErrorOrNull() is com.mangaflow.app.domain.source.SourceError.Unauthorized ||
+                                res.sourceErrorOrNull() is com.mangaflow.app.domain.source.SourceError.AccessBlocked
                             warnings += SourceSearchWarning(
                                 sourceId = connector.metadata.sourceId,
                                 sourceName = connector.metadata.name,
-                                message = res.message
+                                message = res.message,
+                                baseUrl = srcCfg?.baseUrlOverride ?: connector.metadata.baseUrl,
+                                requiresBrowserLogin = needsBrowser,
+                                allowLocalCleartextHttp = srcCfg?.allowLocalCleartextHttp == true
                             )
                         }
                     }
@@ -592,10 +602,18 @@ class SearchViewModel(
                             }
 
                             is AppResult.Error -> {
+                                val srcCfg = runCatching {
+                                    engine.getConfiguration(outcome.metadata.sourceId)
+                                }.getOrNull()
+                                val needsBrowser = res.sourceErrorOrNull() is com.mangaflow.app.domain.source.SourceError.Unauthorized ||
+                                    res.sourceErrorOrNull() is com.mangaflow.app.domain.source.SourceError.AccessBlocked
                                 warnings += SourceSearchWarning(
                                     sourceId = outcome.metadata.sourceId,
                                     sourceName = outcome.metadata.name,
-                                    message = res.message
+                                    message = res.message,
+                                    baseUrl = srcCfg?.baseUrlOverride ?: outcome.metadata.baseUrl,
+                                    requiresBrowserLogin = needsBrowser,
+                                    allowLocalCleartextHttp = srcCfg?.allowLocalCleartextHttp == true
                                 )
                             }
                         }

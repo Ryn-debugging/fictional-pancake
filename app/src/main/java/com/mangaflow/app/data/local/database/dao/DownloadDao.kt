@@ -66,6 +66,23 @@ interface DownloadDao {
         updatedAt: Long
     )
 
+    @Query("UPDATE downloads SET attempt_count = :attemptCount WHERE chapter_id = :chapterId")
+    suspend fun setAttemptCount(chapterId: Long, attemptCount: Int)
+
+    @Query(
+        """
+        UPDATE downloads SET status = 'QUEUED', updated_at = :updatedAt
+        WHERE status = 'DOWNLOADING'
+        """
+    )
+    suspend fun resetStaleDownloading(updatedAt: Long): Int
+
+    @Query("SELECT * FROM downloads WHERE status IN ('QUEUED', 'DOWNLOADING') ORDER BY created_at ASC, id ASC")
+    suspend fun getPendingOrdered(): List<DownloadEntity>
+
+    @Query("SELECT * FROM downloads WHERE status = 'PAUSED' ORDER BY created_at ASC, id ASC")
+    suspend fun getPausedOrdered(): List<DownloadEntity>
+
     @Query("DELETE FROM downloads WHERE chapter_id = :chapterId")
     suspend fun deleteByChapterId(chapterId: Long)
 }

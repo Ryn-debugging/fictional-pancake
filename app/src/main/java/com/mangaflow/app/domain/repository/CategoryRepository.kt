@@ -13,4 +13,7 @@ interface CategoryRepository {
     suspend fun renameCategory(categoryId: Long, newName: String)
     suspend fun deleteCategory(categoryId: Long)
     suspend fun setCategoriesForManga(mangaId: Long, categoryIds: Set<Long>)
+    suspend fun addCategoriesToManga(mangaId: Long, categoryIds: Set<Long>) {
+        setCategoriesForManga(mangaId, categoryIds)
+    }
 }

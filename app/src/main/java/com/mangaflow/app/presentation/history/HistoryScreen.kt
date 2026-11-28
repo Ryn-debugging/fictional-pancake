@@ -2,6 +2,7 @@ package com.mangaflow.app.presentation.history
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,9 +18,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -27,9 +35,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -57,8 +71,49 @@ fun HistoryScreen(
     onOpenMangaDetail: (Long) -> Unit = {},
     onResumeChapter: (mangaId: Long, chapterId: Long) -> Unit = { _, _ -> },
     loadState: UiLoadState<List<ReadingHistoryItem>> = UiLoadState.Success(emptyList()),
+    onRemoveChapter: ((chapterId: Long) -> Unit)? = null,
+    onRemoveMangaHistory: ((mangaId: Long) -> Unit)? = null,
+    onClearAllHistory: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
+    var showClearConfirmDialog by rememberSaveable { mutableStateOf(false) }
+
+    val hasEntries = (loadState as? UiLoadState.Success)?.data?.isNotEmpty() == true
+
+    if (showClearConfirmDialog && onClearAllHistory != null) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmDialog = false },
+            modifier = Modifier.testTag("history_clear_confirm_dialog"),
+            title = { Text(text = "Clear Reading History?") },
+            text = {
+                Text(
+                    text = "This removes all chapter reading progress and history timestamps. Library titles and offline downloads stay intact.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearConfirmDialog = false
+                        onClearAllHistory()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("history_clear_confirm_button")
+                ) {
+                    Text(text = "Clear All")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmDialog = false }) {
+                    Text(text = "Cancel")
+                }
+            }
+        )
+    }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -80,6 +135,19 @@ fun HistoryScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.nav_back)
                         )
+                    }
+                },
+                actions = {
+                    if (hasEntries && onClearAllHistory != null) {
+                        IconButton(
+                            onClick = { showClearConfirmDialog = true },
+                            modifier = Modifier.testTag("history_clear_all_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteSweep,
+                                contentDescription = "Clear all history"
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -151,6 +219,12 @@ fun HistoryScreen(
                                     onOpenMangaDetail = { onOpenMangaDetail(item.manga.id) },
                                     onResumeChapter = {
                                         onResumeChapter(item.manga.id, item.chapterId)
+                                    },
+                                    onRemoveChapter = onRemoveChapter?.let { cb ->
+                                        { cb(item.chapterId) }
+                                    },
+                                    onRemoveMangaHistory = onRemoveMangaHistory?.let { cb ->
+                                        { cb(item.manga.id) }
                                     }
                                 )
                             }
@@ -166,8 +240,12 @@ fun HistoryScreen(
 private fun HistoryEntryCard(
     entry: ReadingHistoryItem,
     onOpenMangaDetail: () -> Unit,
-    onResumeChapter: () -> Unit
+    onResumeChapter: () -> Unit,
+    onRemoveChapter: (() -> Unit)? = null,
+    onRemoveMangaHistory: (() -> Unit)? = null
 ) {
+    var showRemoveMenu by remember { mutableStateOf(false) }
+
     Card(
         onClick = onOpenMangaDetail,
         modifier = Modifier
@@ -182,7 +260,7 @@ private fun HistoryEntryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MangaCoverArt(
@@ -229,18 +307,66 @@ private fun HistoryEntryCard(
                 )
             }
 
-            FilledTonalButton(
-                onClick = onResumeChapter,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("history_resume_${entry.id}")
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(text = "Read")
+                FilledTonalButton(
+                    onClick = onResumeChapter,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("history_resume_${entry.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(text = "Read")
+                }
+
+                if (onRemoveChapter != null || onRemoveMangaHistory != null) {
+                    Box {
+                        IconButton(
+                            onClick = { showRemoveMenu = true },
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("history_remove_${entry.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Remove history entry",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showRemoveMenu,
+                            onDismissRequest = { showRemoveMenu = false }
+                        ) {
+                            if (onRemoveChapter != null) {
+                                DropdownMenuItem(
+                                    text = { Text(text = "Remove this chapter") },
+                                    onClick = {
+                                        showRemoveMenu = false
+                                        onRemoveChapter()
+                                    },
+                                    modifier = Modifier.testTag("history_remove_chapter_${entry.id}")
+                                )
+                            }
+                            if (onRemoveMangaHistory != null) {
+                                DropdownMenuItem(
+                                    text = { Text(text = "Remove all for this manga") },
+                                    onClick = {
+                                        showRemoveMenu = false
+                                        onRemoveMangaHistory()
+                                    },
+                                    modifier = Modifier.testTag("history_remove_manga_${entry.id}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

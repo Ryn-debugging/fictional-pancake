@@ -23,6 +23,8 @@ import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.MangaUpsertRequest
 import com.mangaflow.app.domain.model.ReadingHistoryItem
 import com.mangaflow.app.domain.model.ReadingProgressRecord
+import com.mangaflow.app.domain.model.SourceConnectorType
+import com.mangaflow.app.domain.model.SourceKind
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -32,16 +34,32 @@ import kotlin.math.roundToInt
 private val HistoryTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMM d • HH:mm", Locale.US)
 
-fun MangaSourceEntity.toDomain(): MangaSource = MangaSource(
-    sourceId = sourceId,
-    name = name,
-    kind = kind,
-    languageCode = languageCode,
-    baseUrl = baseUrl,
-    isEnabled = isEnabled,
-    sortOrder = sortOrder,
-    createdAt = createdAt
-)
+fun MangaSourceEntity.toDomain(): MangaSource {
+    val resolvedConnectorType = SourceConnectorType.entries.firstOrNull {
+        it.name.equals(connectorType, ignoreCase = true)
+    } ?: if (kind == SourceKind.LOCAL) {
+        SourceConnectorType.LOCAL
+    } else {
+        SourceConnectorType.AUTHORIZED_JSON
+    }
+    return MangaSource(
+        sourceId = sourceId,
+        name = name,
+        kind = kind,
+        languageCode = languageCode,
+        baseUrl = baseUrl,
+        isEnabled = isEnabled,
+        sortOrder = sortOrder,
+        createdAt = createdAt,
+        connectorType = resolvedConnectorType,
+        allowLocalCleartextHttp = allowLocalCleartextHttp,
+        timeoutMillis = timeoutMillis.coerceAtLeast(1L),
+        maxPageSize = maxPageSize.coerceIn(1, 100),
+        isArchived = isArchived,
+        connectorConfigJson = connectorConfigJson,
+        useWebViewCookies = useWebViewCookies
+    )
+}
 
 fun MangaSource.toEntity(): MangaSourceEntity = MangaSourceEntity(
     sourceId = sourceId,
@@ -51,7 +69,14 @@ fun MangaSource.toEntity(): MangaSourceEntity = MangaSourceEntity(
     baseUrl = baseUrl,
     isEnabled = isEnabled,
     sortOrder = sortOrder,
-    createdAt = createdAt
+    createdAt = createdAt,
+    connectorType = connectorType.name,
+    allowLocalCleartextHttp = allowLocalCleartextHttp,
+    timeoutMillis = timeoutMillis.coerceAtLeast(1L),
+    maxPageSize = maxPageSize.coerceIn(1, 100),
+    isArchived = isArchived,
+    connectorConfigJson = connectorConfigJson,
+    useWebViewCookies = useWebViewCookies
 )
 
 fun MangaUpsertRequest.toEntity(): MangaEntity = MangaEntity(
@@ -202,5 +227,6 @@ fun DownloadEntity.toDomain(): DownloadItem = DownloadItem(
     destinationUri = destinationUri,
     errorMessage = errorMessage,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    attemptCount = attemptCount
 )

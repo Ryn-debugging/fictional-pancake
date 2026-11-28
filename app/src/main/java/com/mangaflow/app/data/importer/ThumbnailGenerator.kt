@@ -39,14 +39,28 @@ class ThumbnailGenerator(
     }.getOrNull()
 
     /**
-     * Extracts [entryPath] from a `.cbz` archive stream and writes a downsampled cover thumbnail.
+     * Extracts [entryPath] from a `.cbz` archive using O(1) random access when [archiveUri] is
+     * seekable, falling back cleanly to [openArchiveStream].
      */
     fun generateFromCbzEntry(
         cacheKey: String,
         entryPath: String,
-        openArchiveStream: () -> InputStream?
+        openArchiveStream: () -> InputStream?,
+        archiveUri: Uri? = null
     ): String? = runCatching {
-        val entryBytes = openArchiveStream()?.use { archiveStream ->
+        val entryBytes = if (archiveUri != null) {
+            runCatching {
+                CbzRandomAccess.readEntryBytes(
+                    context = context,
+                    archiveUri = archiveUri,
+                    entryPath = entryPath,
+                    maxBytes = MAX_COVER_SOURCE_BYTES,
+                    openFallbackStream = openArchiveStream
+                )
+            }.getOrNull()
+        } else {
+            null
+        } ?: openArchiveStream()?.use { archiveStream ->
             ZipInputStream(archiveStream).use { zip ->
                 var entry = zip.nextEntry
                 var matchedBytes: ByteArray? = null

@@ -1,6 +1,7 @@
 package com.mangaflow.app.domain.repository
 
 import com.mangaflow.app.core.common.AppResult
+import com.mangaflow.app.data.download.DownloadQueueSettings
 import com.mangaflow.app.domain.model.DownloadItem
 import kotlinx.coroutines.flow.Flow
 
@@ -10,10 +11,11 @@ import kotlinx.coroutines.flow.Flow
 data class StorageUsageSummary(
     val downloadedChaptersCount: Int = 0,
     val downloadsBytes: Long = 0L,
-    val thumbnailCacheBytes: Long = 0L
+    val thumbnailCacheBytes: Long = 0L,
+    val imageCacheBytes: Long = 0L
 ) {
     val totalManagedBytes: Long
-        get() = (downloadsBytes + thumbnailCacheBytes).coerceAtLeast(0L)
+        get() = (downloadsBytes + thumbnailCacheBytes + imageCacheBytes).coerceAtLeast(0L)
 }
 
 /**
@@ -33,5 +35,15 @@ interface OfflineDownloadManager {
     suspend fun retryDownload(chapterId: Long): AppResult<DownloadItem>
     suspend fun deleteDownloadedChapter(chapterId: Long): AppResult<Unit>
     suspend fun clearThumbnailCache(): AppResult<Long>
+    suspend fun clearImageCache(): AppResult<Long>
+    suspend fun purgeMangaDownloads(mangaId: Long, coverUri: String? = null): AppResult<Unit>
     suspend fun deleteAllDownloads(): AppResult<Unit>
+
+    suspend fun pauseAll(): AppResult<Int>
+    suspend fun resumeAll(): AppResult<Int>
+    suspend fun cancelAll(): AppResult<Int>
+    suspend fun recoverInterruptedDownloads(): Int
+    fun observeQueueSettings(): Flow<DownloadQueueSettings>
+    suspend fun setMaxConcurrent(maxConcurrent: Int)
+    suspend fun setWifiOnly(wifiOnly: Boolean)
 }

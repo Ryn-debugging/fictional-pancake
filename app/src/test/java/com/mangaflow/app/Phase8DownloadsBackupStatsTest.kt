@@ -867,6 +867,9 @@ class Phase8UiNavigationAndScreensTest {
     @Test
     fun `navigates to StatisticsScreen from Home, DownloadsScreen from Settings, and triggers chapter download on DetailScreen`() {
         val app = composeRule.activity.application as MangaFlowApplication
+        // Phase 12 gates downloads behind the notification permission (Android 13+).
+        org.robolectric.Shadows.shadowOf(app)
+            .grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val baseUrl = "https://ui-dl.example.org"
         val pngBytes = ByteArrayOutputStream().also { out ->
             val bmp = Bitmap.createBitmap(48, 72, Bitmap.Config.ARGB_8888)

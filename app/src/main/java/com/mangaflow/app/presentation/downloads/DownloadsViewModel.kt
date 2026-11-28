@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.UiLoadState
+import com.mangaflow.app.data.download.DownloadQueueSettings
 import com.mangaflow.app.domain.model.DownloadItem
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.MangaRepository
@@ -34,6 +35,7 @@ data class DownloadEntryUiModel(
 data class DownloadsUiState(
     val entries: List<DownloadEntryUiModel> = emptyList(),
     val storageUsage: StorageUsageSummary = StorageUsageSummary(),
+    val queueSettings: DownloadQueueSettings = DownloadQueueSettings(),
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -51,13 +53,19 @@ class DownloadsViewModel(
     private val statusMessage = MutableStateFlow<String?>(null)
     private val errorMessage = MutableStateFlow<String?>(null)
 
+    private val noticesAndSettings = combine(
+        statusMessage,
+        errorMessage,
+        downloadManager.observeQueueSettings()
+    ) { notice, err, settings -> Triple(notice, err, settings) }
+
     val uiState: StateFlow<UiLoadState<DownloadsUiState>> = combine(
         downloadManager.observeDownloads(),
         downloadManager.observeStorageUsage(),
         mangaRepository.observeLibraryManga(),
-        statusMessage,
-        errorMessage
-    ) { downloads, storage, libraryManga, notice, err ->
+        noticesAndSettings
+    ) { downloads, storage, libraryManga, noticeBundle ->
+        val (notice, err, settings) = noticeBundle
         val mangaById = libraryManga.associateBy { it.id }
         val entries = downloads.map { item ->
             val manga = mangaById[item.mangaId] ?: mangaRepository.getMangaById(item.mangaId)
@@ -73,6 +81,7 @@ class DownloadsViewModel(
             DownloadsUiState(
                 entries = entries,
                 storageUsage = storage,
+                queueSettings = settings,
                 statusMessage = notice,
                 errorMessage = err
             )
@@ -133,6 +142,44 @@ class DownloadsViewModel(
                 is AppResult.Error -> errorMessage.value = res.message
             }
         }
+    }
+
+    fun pauseAll() {
+        viewModelScope.launch {
+            errorMessage.value = null
+            when (val res = downloadManager.pauseAll()) {
+                is AppResult.Success -> statusMessage.value = "Paused ${res.data} download(s)"
+                is AppResult.Error -> errorMessage.value = res.message
+            }
+        }
+    }
+
+    fun resumeAll() {
+        viewModelScope.launch {
+            errorMessage.value = null
+            when (val res = downloadManager.resumeAll()) {
+                is AppResult.Success -> statusMessage.value = "Resumed ${res.data} download(s)"
+                is AppResult.Error -> errorMessage.value = res.message
+            }
+        }
+    }
+
+    fun cancelAll() {
+        viewModelScope.launch {
+            errorMessage.value = null
+            when (val res = downloadManager.cancelAll()) {
+                is AppResult.Success -> statusMessage.value = "Canceled ${res.data} download(s)"
+                is AppResult.Error -> errorMessage.value = res.message
+            }
+        }
+    }
+
+    fun setMaxConcurrent(value: Int) {
+        viewModelScope.launch { downloadManager.setMaxConcurrent(value) }
+    }
+
+    fun setWifiOnly(enabled: Boolean) {
+        viewModelScope.launch { downloadManager.setWifiOnly(enabled) }
     }
 
     fun clearThumbnailCache() {

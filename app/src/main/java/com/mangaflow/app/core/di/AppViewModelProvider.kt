@@ -44,7 +44,11 @@ object AppViewModelProvider {
             LibraryViewModel(
                 mangaRepository = container.mangaRepository,
                 categoryRepository = container.categoryRepository,
-                localImportRepository = container.localImportRepository
+                localImportRepository = container.localImportRepository,
+                offlineDownloadManager = container.offlineDownloadManager,
+                sourceEngine = container.sourceEngine,
+                themePreferencesRepository = container.themePreferencesRepository,
+                watchedFolderRepository = container.watchedFolderRepository
             )
         }
 
@@ -71,7 +75,10 @@ object AppViewModelProvider {
                 mangaRepository = container.mangaRepository,
                 chapterRepository = container.chapterRepository,
                 categoryRepository = container.categoryRepository,
-                offlineDownloadManager = container.offlineDownloadManager
+                offlineDownloadManager = container.offlineDownloadManager,
+                readingProgressRepository = container.readingProgressRepository,
+                sourceEngine = container.sourceEngine,
+                themePreferencesRepository = container.themePreferencesRepository
             )
         }
 
@@ -83,7 +90,8 @@ object AppViewModelProvider {
                 readingProgressRepository = container.readingProgressRepository,
                 chapterPageLoader = container.chapterPageLoader,
                 sourceEngine = container.sourceEngine,
-                downloadRepository = container.downloadRepository
+                downloadRepository = container.downloadRepository,
+                dispatchers = container.dispatchers
             )
         }
 
@@ -92,7 +100,8 @@ object AppViewModelProvider {
             SourceManagerViewModel(
                 sourceEngine = container.sourceEngine,
                 sourceRepository = container.mangaSourceRepository,
-                httpTransport = container.sourceHttpTransport
+                httpTransport = container.sourceHttpTransport,
+                webCookieBridge = container.webCookieBridge
             )
         }
 
@@ -118,7 +127,12 @@ object AppViewModelProvider {
             val container = mangaFlowApplication().container
             SettingsViewModel(
                 offlineDownloadManager = container.offlineDownloadManager,
-                backupRestoreRepository = container.backupRestoreRepository
+                backupRestoreRepository = container.backupRestoreRepository,
+                dispatchers = container.dispatchers,
+                themePreferencesRepository = container.themePreferencesRepository,
+                watchedFolderRepository = container.watchedFolderRepository,
+                localImportRepository = container.localImportRepository,
+                libraryUpdateScheduler = container.libraryUpdateScheduler
             )
         }
     }

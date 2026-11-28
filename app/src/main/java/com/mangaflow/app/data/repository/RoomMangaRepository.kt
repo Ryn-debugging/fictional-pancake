@@ -107,6 +107,22 @@ class RoomMangaRepository(
         }
     }
 
+    override suspend fun countMangaBySource(sourceId: String): Int =
+        withContext(dispatchers.io) {
+            mangaDao.countBySource(sourceId)
+        }
+
+    override suspend fun getMangaIdsBySource(sourceId: String): List<Long> =
+        withContext(dispatchers.io) {
+            mangaDao.getIdsBySource(sourceId)
+        }
+
+    override suspend fun deleteMangaBySource(sourceId: String) {
+        withContext(dispatchers.io) {
+            mangaDao.deleteBySourceId(sourceId)
+        }
+    }
+
     override suspend fun deleteManga(mangaId: Long) {
         withContext(dispatchers.io) {
             mangaDao.deleteById(mangaId)

@@ -2,16 +2,19 @@ package com.mangaflow.app.presentation.sourcemanager
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.UiLoadState
-import com.mangaflow.app.data.source.connector.AuthorizedJsonSourceConnector
+import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.data.source.network.SourceHttpTransport
 import com.mangaflow.app.domain.model.MangaSource
-import com.mangaflow.app.domain.model.SourceKind
 import com.mangaflow.app.domain.repository.MangaSourceRepository
 import com.mangaflow.app.domain.source.MangaSourceEngine
+import com.mangaflow.app.domain.source.RemoteSourceSaveRequest
+import com.mangaflow.app.domain.source.SourceAvailabilityStatus
 import com.mangaflow.app.domain.source.SourceCatalogEntry
 import com.mangaflow.app.domain.source.SourceConfiguration
-import com.mangaflow.app.domain.source.SourceMetadata
+import com.mangaflow.app.domain.source.SourceDeleteMode
+import com.mangaflow.app.domain.source.SourceDeletionImpact
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +24,46 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class RemoteSourceFormDraft(
+    val sourceId: String = "",
+    val name: String = "",
+    val baseUrl: String = "",
+    val connectorType: com.mangaflow.app.domain.model.SourceConnectorType =
+        com.mangaflow.app.domain.model.SourceConnectorType.AUTHORIZED_JSON,
+    val languageCode: String = "en",
+    val allowLocalCleartextHttp: Boolean = false,
+    val timeoutMillis: Long = 10_000L,
+    val maxPageSize: Int = 20,
+    val connectorConfigJson: String? = null,
+    val useWebViewCookies: Boolean = false,
+    val apiKeyInput: String = "",
+    val clearSavedApiKey: Boolean = false,
+    val hasExistingApiKey: Boolean = false
+) {
+    fun toSaveRequest(isEnabled: Boolean = true): RemoteSourceSaveRequest = RemoteSourceSaveRequest(
+        sourceId = sourceId.trim(),
+        name = name.trim(),
+        baseUrl = baseUrl.trim().trimEnd('/'),
+        connectorType = connectorType,
+        languageCode = languageCode.trim().ifBlank { "multi" },
+        allowLocalCleartextHttp = allowLocalCleartextHttp,
+        timeoutMillis = timeoutMillis.coerceIn(1_000L, 60_000L),
+        maxPageSize = maxPageSize.coerceIn(1, 100),
+        connectorConfigJson = connectorConfigJson?.trim()?.takeIf { it.isNotEmpty() },
+        useWebViewCookies = useWebViewCookies,
+        apiKeyInput = apiKeyInput.takeIf { it.isNotBlank() },
+        replaceApiKey = apiKeyInput.isNotBlank(),
+        clearApiKey = clearSavedApiKey,
+        isEnabled = isEnabled
+    )
+}
+
+sealed interface ConnectionTestState {
+    data object Idle : ConnectionTestState
+    data object Testing : ConnectionTestState
+    data class Completed(val status: SourceAvailabilityStatus) : ConnectionTestState
+}
+
 /**
  * Immutable UI state for [SourceManagerScreen].
  */
@@ -28,48 +71,70 @@ data class SourceManagerUiState(
     val entries: List<SourceCatalogEntry> = emptyList(),
     val checkingSourceIds: Set<String> = emptySet(),
     val isRefreshingAll: Boolean = false,
+    val connectionTestState: ConnectionTestState = ConnectionTestState.Idle,
+    val pendingDeletionImpact: SourceDeletionImpact? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
 
 /**
- * ViewModel managing registered manga sources, enable/disable toggles, live availability checks,
- * and registration of authorized JSON catalog feeds via [MangaSourceEngine] and [MangaSourceRepository].
+ * ViewModel managing persistent manga sources, enable/disable toggles, live availability checks,
+ * add/edit/delete of open web/JSON catalog feeds, browser cookies, and encrypted API keys.
  */
 class SourceManagerViewModel(
     private val sourceEngine: MangaSourceEngine,
     private val sourceRepository: MangaSourceRepository,
-    private val httpTransport: SourceHttpTransport
+    private val httpTransport: SourceHttpTransport,
+    private val webCookieBridge: com.mangaflow.app.data.source.network.WebCookieBridge? = null
 ) : ViewModel() {
 
     private val checkingIds = MutableStateFlow<Set<String>>(emptySet())
     private val isRefreshingAll = MutableStateFlow(false)
+    private val connectionTestState = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
+    private val pendingDeletionImpact = MutableStateFlow<SourceDeletionImpact?>(null)
     private val statusMessage = MutableStateFlow<String?>(null)
     private val errorMessage = MutableStateFlow<String?>(null)
 
     init {
         viewModelScope.launch {
-            runCatching { sourceEngine.syncRegisteredSources() }
-                .onFailure { err ->
-                    errorMessage.value = err.message ?: "Failed to sync registered sources"
-                }
+            runCatching {
+                sourceEngine.restorePersistedSources()
+                sourceEngine.syncRegisteredSources()
+            }.onFailure { err ->
+                errorMessage.value = err.message ?: "Failed to sync registered sources"
+            }
         }
+    }
+
+    private val dialogActionsFlow = combine(
+        connectionTestState,
+        pendingDeletionImpact,
+        statusMessage,
+        errorMessage
+    ) { testState, deleteImpact, notice, err ->
+        DialogActionsSnapshot(
+            connectionTestState = testState,
+            pendingDeletionImpact = deleteImpact,
+            statusMessage = notice,
+            errorMessage = err
+        )
     }
 
     val uiState: StateFlow<UiLoadState<SourceManagerUiState>> = combine(
         sourceEngine.observeSourceCatalogEntries(),
         checkingIds,
         isRefreshingAll,
-        statusMessage,
-        errorMessage
-    ) { entries, busyIds, refreshing, notice, err ->
+        dialogActionsFlow
+    ) { entries, busyIds, refreshing, actions ->
         UiLoadState.Success(
             SourceManagerUiState(
                 entries = entries,
                 checkingSourceIds = busyIds,
                 isRefreshingAll = refreshing,
-                statusMessage = notice,
-                errorMessage = err
+                connectionTestState = actions.connectionTestState,
+                pendingDeletionImpact = actions.pendingDeletionImpact,
+                statusMessage = actions.statusMessage,
+                errorMessage = actions.errorMessage
             )
         ) as UiLoadState<SourceManagerUiState>
     }.catch { error ->
@@ -122,6 +187,7 @@ class SourceManagerViewModel(
             isRefreshingAll.value = true
             errorMessage.value = null
             try {
+                sourceEngine.restorePersistedSources()
                 sourceEngine.syncRegisteredSources()
                 val connectors = sourceEngine.getRegisteredConnectors()
                 connectors.forEach { connector ->
@@ -142,16 +208,29 @@ class SourceManagerViewModel(
         }
     }
 
-    fun addAuthorizedJsonSource(
-        sourceId: String,
-        name: String,
-        baseUrl: String,
-        languageCode: String = "multi"
-    ): Boolean {
-        val cleanId = sourceId.trim()
-        val cleanName = name.trim()
-        val cleanUrl = baseUrl.trim().trimEnd('/')
-        val cleanLang = languageCode.trim().ifBlank { "multi" }
+    fun testConnection(draft: RemoteSourceFormDraft) {
+        connectionTestState.value = ConnectionTestState.Testing
+        viewModelScope.launch {
+            val status = runCatching {
+                sourceEngine.testRemoteConnection(draft.toSaveRequest())
+            }.getOrElse { err ->
+                com.mangaflow.app.domain.source.SourceAvailabilityStatus(
+                    state = com.mangaflow.app.domain.source.SourceHealthState.ERROR,
+                    message = err.message ?: "Connection probe failed"
+                )
+            }
+            connectionTestState.value = ConnectionTestState.Completed(status)
+        }
+    }
+
+    fun resetConnectionTest() {
+        connectionTestState.value = ConnectionTestState.Idle
+    }
+
+    fun saveRemoteSource(draft: RemoteSourceFormDraft, isEdit: Boolean): Boolean {
+        val cleanId = draft.sourceId.trim()
+        val cleanName = draft.name.trim()
+        val cleanUrl = draft.baseUrl.trim().trimEnd('/')
 
         if (cleanId.isEmpty() || cleanName.isEmpty()) {
             errorMessage.value = "Source ID and Name are required"
@@ -161,40 +240,127 @@ class SourceManagerViewModel(
             errorMessage.value = "'LOCAL' is reserved for built-in Local Storage"
             return false
         }
-        val lowerUrl = cleanUrl.lowercase()
-        if (!lowerUrl.startsWith("https://") && !lowerUrl.startsWith("http://")) {
-            errorMessage.value = "Base URL must start with https:// or http://"
+        if (cleanId.any { it.isWhitespace() || it.code < 0x20 } || cleanId.length > 64) {
+            errorMessage.value = "Source ID must not contain whitespace and must be <= 64 characters"
+            return false
+        }
+        val validatedUrl = UrlSecurityPolicy.validateRemoteEndpointUrl(
+            rawUrl = cleanUrl,
+            allowLocalCleartextHttp = draft.allowLocalCleartextHttp
+        )
+        if (validatedUrl is AppResult.Error) {
+            errorMessage.value = validatedUrl.message
+            return false
+        }
+        val validatedAuth = UrlSecurityPolicy.validateAuthorizationHeaderInput(draft.apiKeyInput)
+        if (validatedAuth is AppResult.Error) {
+            errorMessage.value = validatedAuth.message
             return false
         }
 
-        val metadata = SourceMetadata(
-            sourceId = cleanId,
-            name = cleanName,
-            kind = SourceKind.AUTHORIZED_REMOTE,
-            languageCode = cleanLang,
-            baseUrl = cleanUrl,
-            version = "1.0.0",
-            description = "Authorized JSON catalog endpoint ($cleanUrl)",
-            supportsSearch = true,
-            supportsFilters = true,
-            isBuiltIn = false
-        )
-        val connector = AuthorizedJsonSourceConnector(
-            metadata = metadata,
-            httpTransport = httpTransport
-        )
-        sourceEngine.registerConnector(connector)
+        val request = draft.toSaveRequest()
         viewModelScope.launch {
             errorMessage.value = null
-            sourceEngine.syncRegisteredSources()
-            sourceEngine.checkSourceAvailability(cleanId)
-            statusMessage.value = "Added authorized JSON source \"$cleanName\""
+            when (val result = sourceEngine.saveRemoteSource(request)) {
+                is AppResult.Error -> {
+                    errorMessage.value = result.message
+                }
+                is AppResult.Success -> {
+                    checkingIds.update { it + cleanId }
+                    try {
+                        sourceEngine.checkSourceAvailability(cleanId)
+                    } finally {
+                        checkingIds.update { it - cleanId }
+                    }
+                    connectionTestState.value = ConnectionTestState.Idle
+                    statusMessage.value = if (isEdit) {
+                        "Updated source \"$cleanName\""
+                    } else {
+                        "Added ${draft.connectorType.displayName} source \"$cleanName\""
+                    }
+                }
+            }
         }
         return true
+    }
+
+    fun clearSourceCookies(sourceId: String, baseUrl: String?) {
+        val cleanId = sourceId.trim()
+        val url = baseUrl?.trim()?.takeIf { it.isNotEmpty() }
+        if (url != null) {
+            webCookieBridge?.clearCookiesForUrl(url)
+            statusMessage.value = "Cleared browser cookies for \"$cleanId\""
+        } else {
+            statusMessage.value = "No URL configured for \"$cleanId\""
+        }
+    }
+
+    fun addAuthorizedJsonSource(
+        sourceId: String,
+        name: String,
+        baseUrl: String,
+        languageCode: String = "multi",
+        allowLocalCleartextHttp: Boolean = false
+    ): Boolean = saveRemoteSource(
+        draft = RemoteSourceFormDraft(
+            sourceId = sourceId,
+            name = name,
+            baseUrl = baseUrl,
+            languageCode = languageCode,
+            allowLocalCleartextHttp = allowLocalCleartextHttp
+        ),
+        isEdit = false
+    )
+
+    fun requestDeleteSource(sourceId: String) {
+        val cleanId = sourceId.trim()
+        if (cleanId.isEmpty() || cleanId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)) {
+            return
+        }
+        viewModelScope.launch {
+            errorMessage.value = null
+            pendingDeletionImpact.value = sourceEngine.getSourceDeletionImpact(cleanId)
+        }
+    }
+
+    fun dismissDeleteDialog() {
+        pendingDeletionImpact.value = null
+    }
+
+    fun confirmDeleteSource(mode: SourceDeleteMode) {
+        val target = pendingDeletionImpact.value ?: return
+        pendingDeletionImpact.value = null
+        viewModelScope.launch {
+            errorMessage.value = null
+            val existingBaseUrl = runCatching {
+                sourceRepository.getSourceById(target.sourceId)?.baseUrl
+            }.getOrNull()
+            when (val res = sourceEngine.deleteOrDisconnectSource(target.sourceId, mode)) {
+                is AppResult.Error -> errorMessage.value = res.message
+                is AppResult.Success -> {
+                    existingBaseUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                        runCatching { webCookieBridge?.clearCookiesForUrl(url) }
+                    }
+                    statusMessage.value = when (mode) {
+                        SourceDeleteMode.DISCONNECT_KEEP_OFFLINE ->
+                            "Disconnected \"${target.sourceId}\" and erased API key (offline titles kept)"
+                        SourceDeleteMode.PURGE_ALL_DATA ->
+                            "Deleted source \"${target.sourceId}\" and its saved data"
+                    }
+                }
+            }
+        }
     }
 
     fun dismissBanner() {
         statusMessage.value = null
         errorMessage.value = null
     }
+
+    private data class DialogActionsSnapshot(
+        val connectionTestState: ConnectionTestState,
+        val pendingDeletionImpact: SourceDeletionImpact?,
+        val statusMessage: String?,
+        val errorMessage: String?
+    )
 }

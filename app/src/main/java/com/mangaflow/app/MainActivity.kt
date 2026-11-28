@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
                     onSelectReaderMode = mainViewModel::setDefaultReaderMode,
                     onSelectReadingDirection = mainViewModel::setReadingDirection,
                     onSelectReaderBackground = mainViewModel::setReaderBackground,
+                    onUpdateReaderPreferences = mainViewModel::setReaderPreferences,
                     isPreviewShowcaseEnabled = isPreviewShowcase,
                     onTogglePreviewShowcase = mainViewModel::setPreviewShowcaseEnabled
                 )

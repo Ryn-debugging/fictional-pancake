@@ -27,5 +27,17 @@ interface ReadingProgressRepository {
         completed: Boolean,
         timestampMillis: Long = System.currentTimeMillis()
     )
+    suspend fun markChaptersCompleted(
+        mangaId: Long,
+        chapterTotals: Map<Long, Int>,
+        completed: Boolean,
+        timestampMillis: Long = System.currentTimeMillis()
+    ) {
+        chapterTotals.forEach { (chapterId, total) ->
+            markChapterCompleted(mangaId, chapterId, total, completed, timestampMillis)
+        }
+    }
+    suspend fun clearHistoryForChapter(chapterId: Long) {}
     suspend fun clearHistoryForManga(mangaId: Long)
+    suspend fun clearAllHistory() {}
 }

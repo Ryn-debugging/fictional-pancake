@@ -3,6 +3,7 @@ package com.mangaflow.app.domain.source
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.ReadingStatus
+import com.mangaflow.app.domain.model.SourceConnectorType
 import com.mangaflow.app.domain.model.SourceKind
 
 /**
@@ -18,7 +19,12 @@ data class SourceMetadata(
     val description: String = "",
     val supportsSearch: Boolean = true,
     val supportsFilters: Boolean = false,
-    val isBuiltIn: Boolean = false
+    val isBuiltIn: Boolean = false,
+    val connectorType: SourceConnectorType = if (kind == SourceKind.LOCAL) {
+        SourceConnectorType.LOCAL
+    } else {
+        SourceConnectorType.AUTHORIZED_JSON
+    }
 ) {
     init {
         require(sourceId.isNotBlank()) { "SourceMetadata.sourceId must not be blank" }
@@ -29,7 +35,13 @@ data class SourceMetadata(
     fun toDomainSource(
         isEnabled: Boolean = true,
         sortOrder: Int = if (sourceId == MangaSource.LOCAL_SOURCE_ID) 0 else 10,
-        createdAt: Long = 0L
+        createdAt: Long = 0L,
+        allowLocalCleartextHttp: Boolean = false,
+        timeoutMillis: Long = 10_000L,
+        maxPageSize: Int = 20,
+        isArchived: Boolean = false,
+        connectorConfigJson: String? = null,
+        useWebViewCookies: Boolean = false
     ): MangaSource = MangaSource(
         sourceId = sourceId.trim(),
         name = name.trim(),
@@ -38,7 +50,18 @@ data class SourceMetadata(
         baseUrl = baseUrl?.trim()?.takeIf { it.isNotEmpty() },
         isEnabled = isEnabled,
         sortOrder = sortOrder,
-        createdAt = createdAt
+        createdAt = createdAt,
+        connectorType = if (kind == SourceKind.LOCAL) {
+            SourceConnectorType.LOCAL
+        } else {
+            connectorType
+        },
+        allowLocalCleartextHttp = allowLocalCleartextHttp,
+        timeoutMillis = timeoutMillis.coerceAtLeast(1L),
+        maxPageSize = maxPageSize.coerceIn(1, 100),
+        isArchived = isArchived,
+        connectorConfigJson = connectorConfigJson,
+        useWebViewCookies = useWebViewCookies
     )
 }
 
@@ -75,7 +98,10 @@ data class SourceConfiguration(
     val timeoutMillis: Long = 10_000L,
     val baseUrlOverride: String? = null,
     val maxPageSize: Int = 20,
-    val apiKeyHeader: String? = null
+    val apiKeyHeader: String? = null,
+    val allowLocalCleartextHttp: Boolean = false,
+    val connectorConfigJson: String? = null,
+    val useWebViewCookies: Boolean = false
 ) {
     init {
         require(sourceId.isNotBlank()) { "SourceConfiguration.sourceId must not be blank" }
@@ -92,6 +118,7 @@ enum class SourceHealthState {
     OFFLINE,
     TIMEOUT,
     UNAUTHORIZED,
+    BLOCKED,
     INVALID_RESPONSE,
     DISABLED,
     ERROR
@@ -148,6 +175,11 @@ sealed class SourceError {
             reason.ifBlank { "Unauthorized access to source endpoint" }
     }
 
+    data class AccessBlocked(val reason: String) : SourceError() {
+        override val defaultMessage: String =
+            reason.ifBlank { "Access blocked by site anti-bot or verification gate" }
+    }
+
     data class Unknown(val reason: String) : SourceError() {
         override val defaultMessage: String = reason.ifBlank { "Unknown source error" }
     }
@@ -186,6 +218,7 @@ fun SourceError.toHealthState(): SourceHealthState = when (this) {
     is SourceError.Timeout -> SourceHealthState.TIMEOUT
     is SourceError.NetworkError -> SourceHealthState.OFFLINE
     is SourceError.Unauthorized -> SourceHealthState.UNAUTHORIZED
+    is SourceError.AccessBlocked -> SourceHealthState.BLOCKED
     is SourceError.InvalidPayload -> SourceHealthState.INVALID_RESPONSE
     is SourceError.HttpStatusError,
     is SourceError.NotFound,
@@ -267,8 +300,45 @@ data class CatalogSearchPage(
 data class SourceCatalogEntry(
     val metadata: SourceMetadata,
     val configuration: SourceConfiguration,
-    val availability: SourceAvailabilityStatus? = null
+    val availability: SourceAvailabilityStatus? = null,
+    val hasApiKey: Boolean = false,
+    val savedMangaCount: Int = 0,
+    val downloadedChaptersCount: Int = 0
 )
+
+/**
+ * Validated request used to create or update a persistent [SourceKind.AUTHORIZED_REMOTE] source.
+ */
+data class RemoteSourceSaveRequest(
+    val sourceId: String,
+    val name: String,
+    val baseUrl: String,
+    val connectorType: SourceConnectorType = SourceConnectorType.AUTHORIZED_JSON,
+    val languageCode: String = "multi",
+    val allowLocalCleartextHttp: Boolean = false,
+    val timeoutMillis: Long = 10_000L,
+    val maxPageSize: Int = 20,
+    val connectorConfigJson: String? = null,
+    val useWebViewCookies: Boolean = false,
+    val apiKeyInput: String? = null,
+    val replaceApiKey: Boolean = true,
+    val clearApiKey: Boolean = false,
+    val isEnabled: Boolean = true
+)
+
+/**
+ * Impact metrics displayed before deleting or disconnecting a persistent manga source.
+ */
+data class SourceDeletionImpact(
+    val sourceId: String,
+    val savedMangaCount: Int,
+    val downloadedChaptersCount: Int
+)
+
+enum class SourceDeleteMode {
+    DISCONNECT_KEEP_OFFLINE,
+    PURGE_ALL_DATA
+}
 
 /**
  * Result of caching a manga and its chapters from a source connector into Room.

@@ -26,6 +26,7 @@ import com.mangaflow.app.domain.model.MangaSource
 @Database(
     entities = [
         MangaSourceEntity::class,
+        com.mangaflow.app.data.local.database.entity.WatchedFolderEntity::class,
         MangaEntity::class,
         ChapterEntity::class,
         ReadingProgressEntity::class,
@@ -46,9 +47,11 @@ abstract class MangaFlowDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun downloadDao(): DownloadDao
 
+    abstract fun watchedFolderDao(): com.mangaflow.app.data.local.database.dao.WatchedFolderDao
+
     companion object {
         const val DATABASE_NAME: String = "mangaflow.db"
-        const val SCHEMA_VERSION: Int = 2
+        const val SCHEMA_VERSION: Int = 5
 
         /**
          * Builds a persistent [MangaFlowDatabase] backed by explicit [DatabaseMigrations]
@@ -95,8 +98,8 @@ abstract class MangaFlowDatabase : RoomDatabase() {
                 db.execSQL(
                     """
                     INSERT OR IGNORE INTO `manga_sources`
-                    (`source_id`, `name`, `kind`, `language_code`, `base_url`, `is_enabled`, `sort_order`, `created_at`)
-                    VALUES ('${MangaSource.LOCAL_SOURCE_ID}', 'Local Storage', 'LOCAL', 'multi', NULL, 1, 0, 0)
+                    (`source_id`, `name`, `kind`, `language_code`, `base_url`, `is_enabled`, `sort_order`, `created_at`, `connector_type`, `allow_local_cleartext_http`, `timeout_millis`, `max_page_size`, `is_archived`)
+                    VALUES ('${MangaSource.LOCAL_SOURCE_ID}', 'Local Storage', 'LOCAL', 'multi', NULL, 1, 0, 0, 'LOCAL', 0, 10000, 20, 0)
                     """.trimIndent()
                 )
             }

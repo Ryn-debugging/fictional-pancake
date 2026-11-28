@@ -1,5 +1,7 @@
 package com.mangaflow.app.data.repository
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import android.net.Uri
 import com.mangaflow.app.core.common.AppResult
@@ -378,7 +380,8 @@ class SafLocalImportRepository(
                                 thumbnailGenerator.generateFromCbzEntry(
                                     cacheKey = sourceMangaKey,
                                     entryPath = inspected.data.coverEntryPath,
-                                    openArchiveStream = cbzNode::openInputStream
+                                    openArchiveStream = cbzNode::openInputStream,
+                                    archiveUri = cbzNode.uri
                                 )
                             }
                         )
@@ -477,7 +480,8 @@ class SafLocalImportRepository(
         val coverUri = existingManga?.coverUri ?: thumbnailGenerator.generateFromCbzEntry(
             cacheKey = sourceMangaKey,
             entryPath = inspection.coverEntryPath,
-            openArchiveStream = node::openInputStream
+            openArchiveStream = node::openInputStream,
+            archiveUri = node.uri
         )
 
         val now = System.currentTimeMillis()
@@ -526,6 +530,167 @@ class SafLocalImportRepository(
 
         return AppResult.Success(mangaId)
     }
+
+    override suspend fun syncWatchedFolder(treeUri: Uri): AppResult<ImportSummary> =
+        withContext(dispatchers.io) {
+            SafDocumentScanner.takePersistableReadPermissionIfSupported(context, treeUri)
+            val rootNode = SafDocumentScanner.resolveDirectoryTree(context, treeUri)
+                ?: return@withContext AppResult.Error("Unable to open watched folder")
+
+            val existingLocalManga = mangaRepository.getMangaBySource(MangaSource.LOCAL_SOURCE_ID)
+            val existingChapterUris = HashSet<String>()
+            val existingFolderCounts = HashMap<String, Int>()
+            for (manga in existingLocalManga) {
+                val chapters = chapterRepository.observeChaptersForManga(manga.id).first()
+                for (ch in chapters) {
+                    if (ch.sourceUri.isNotBlank()) {
+                        existingChapterUris += ch.sourceUri
+                        existingFolderCounts[ch.sourceUri] = ch.totalPages
+                    }
+                }
+            }
+
+            val children = rootNode.listChildren()
+            val directImages = children.filter {
+                it.isFile && FileFormatValidator.isSupportedImageName(it.name)
+            }
+            val rootKeyUri = rootNode.uri.toString()
+            if (directImages.isNotEmpty()) {
+                val previousCount = existingFolderCounts[rootKeyUri]
+                if (previousCount != null && previousCount == directImages.size) {
+                    return@withContext AppResult.Success(
+                        ImportSummary(
+                            importedMangaIds = emptyList(),
+                            importedMangaCount = 0,
+                            importedChapterCount = 0,
+                            skippedCount = 1
+                        )
+                    )
+                }
+                return@withContext importFolderTree(treeUri)
+            }
+
+            val newDocumentUris = ArrayList<Uri>()
+            var hasChangedSubFolder = false
+            val changedFileSubFolderUris = ArrayList<Uri>()
+            var skippedExisting = 0
+
+            for (child in children) {
+                when {
+                    child.isFile && FileFormatValidator.isArchiveName(child.name) -> {
+                        val childUriStr = child.uri.toString()
+                        if (childUriStr in existingChapterUris) {
+                            skippedExisting++
+                        } else {
+                            newDocumentUris += child.uri
+                        }
+                    }
+                    child.isDirectory -> {
+                        val subChildren = child.listChildren()
+                        val subImages = subChildren.filter {
+                            it.isFile && FileFormatValidator.isSupportedImageName(it.name)
+                        }
+                        val subArchives = subChildren.filter {
+                            it.isFile && FileFormatValidator.isArchiveName(it.name)
+                        }
+                        var subFolderNeedsSync = false
+                        if (subImages.isNotEmpty()) {
+                            if (existingFolderCounts[child.uri.toString()] != subImages.size) {
+                                subFolderNeedsSync = true
+                            } else {
+                                skippedExisting++
+                            }
+                        }
+                        for (subArch in subArchives) {
+                            if (subArch.uri.toString() in existingChapterUris) {
+                                skippedExisting++
+                            } else {
+                                newDocumentUris += subArch.uri
+                            }
+                        }
+                        if (subFolderNeedsSync) {
+                            hasChangedSubFolder = true
+                            if (child.uri.scheme.equals("file", ignoreCase = true)) {
+                                changedFileSubFolderUris += child.uri
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (newDocumentUris.isEmpty() && !hasChangedSubFolder) {
+                return@withContext AppResult.Success(
+                    ImportSummary(
+                        importedMangaIds = emptyList(),
+                        importedMangaCount = 0,
+                        importedChapterCount = 0,
+                        skippedCount = skippedExisting
+                    )
+                )
+            }
+
+            val aggregatedMangaIds = LinkedHashSet<Long>()
+            var aggregatedChapters = 0
+            var aggregatedSkipped = skippedExisting
+            val aggregatedWarnings = mutableListOf<String>()
+
+            if (newDocumentUris.isNotEmpty()) {
+                when (val docSummary = importDocuments(newDocumentUris)) {
+                    is AppResult.Success -> {
+                        aggregatedMangaIds += docSummary.data.importedMangaIds
+                        aggregatedChapters += docSummary.data.importedChapterCount
+                        aggregatedSkipped += docSummary.data.skippedCount
+                        aggregatedWarnings += docSummary.data.warnings
+                    }
+                    is AppResult.Error -> aggregatedWarnings += docSummary.message
+                }
+            }
+
+            if (hasChangedSubFolder) {
+                val targets = if (changedFileSubFolderUris.size == children.count { it.isDirectory } ||
+                    changedFileSubFolderUris.isNotEmpty() && treeUri.scheme.equals("file", ignoreCase = true)
+                ) {
+                    changedFileSubFolderUris
+                } else {
+                    listOf(treeUri)
+                }
+                val beforeKeys = HashSet<Pair<Long, String>>()
+                for (manga in mangaRepository.getMangaBySource(MangaSource.LOCAL_SOURCE_ID)) {
+                    for (ch in chapterRepository.observeChaptersForManga(manga.id).first()) {
+                        beforeKeys += manga.id to ch.sourceChapterKey
+                    }
+                }
+                for (target in targets) {
+                    when (val folderSummary = importFolderTree(target)) {
+                        is AppResult.Success -> {
+                            aggregatedMangaIds += folderSummary.data.importedMangaIds
+                            aggregatedWarnings += folderSummary.data.warnings
+                        }
+                        is AppResult.Error -> aggregatedWarnings += folderSummary.message
+                    }
+                }
+                var newlyAddedFolderChapters = 0
+                for (manga in mangaRepository.getMangaBySource(MangaSource.LOCAL_SOURCE_ID)) {
+                    for (ch in chapterRepository.observeChaptersForManga(manga.id).first()) {
+                        if ((manga.id to ch.sourceChapterKey) !in beforeKeys) {
+                            newlyAddedFolderChapters++
+                            aggregatedMangaIds += manga.id
+                        }
+                    }
+                }
+                aggregatedChapters += newlyAddedFolderChapters
+            }
+
+            AppResult.Success(
+                ImportSummary(
+                    importedMangaIds = aggregatedMangaIds.toList(),
+                    importedMangaCount = aggregatedMangaIds.size,
+                    importedChapterCount = aggregatedChapters,
+                    skippedCount = aggregatedSkipped,
+                    warnings = aggregatedWarnings
+                )
+            )
+        }
 
     private fun paletteForTitle(title: String): Int = abs(title.hashCode()) % 6
 }

@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.core.security.BoundedIo
+import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.data.local.database.MangaFlowDatabase
 import com.mangaflow.app.data.local.database.entity.ChapterEntity
 import com.mangaflow.app.data.local.database.entity.MangaEntity
@@ -12,6 +14,7 @@ import com.mangaflow.app.data.local.database.entity.MangaSourceEntity
 import com.mangaflow.app.data.local.database.entity.ReadingProgressEntity
 import com.mangaflow.app.domain.backup.BackupCategoryRecord
 import com.mangaflow.app.domain.backup.BackupChapterRecord
+import com.mangaflow.app.domain.backup.BackupLibraryPreferencesRecord
 import com.mangaflow.app.domain.backup.BackupMangaRecord
 import com.mangaflow.app.domain.backup.BackupMergeStrategy
 import com.mangaflow.app.domain.backup.BackupPreview
@@ -23,6 +26,9 @@ import com.mangaflow.app.domain.backup.BackupSummary
 import com.mangaflow.app.domain.backup.MangaFlowBackupPayload
 import com.mangaflow.app.domain.backup.RestoreSummary
 import com.mangaflow.app.domain.model.ChapterSourceFormat
+import com.mangaflow.app.domain.model.LibraryLayoutMode
+import com.mangaflow.app.domain.model.LibraryPreferences
+import com.mangaflow.app.domain.model.LibrarySortOption
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
@@ -46,16 +52,21 @@ import kotlinx.serialization.json.Json
 
 /**
  * Default Room + JSON implementation of [BackupRestoreRepository].
- * Validates backup structure and `schemaVersion` BEFORE mutating Room, and executes
- * [BackupMergeStrategy.NON_DESTRUCTIVE_MERGE] inside a single Room transaction so existing
- * user titles, favorites, categories, and reading progress are never silently wiped.
+ * Validates backup structure, size limits (`25 MiB`), URI safety, and `schemaVersion` BEFORE
+ * mutating Room, and executes [BackupMergeStrategy.NON_DESTRUCTIVE_MERGE] inside a single Room
+ * transaction so existing user titles, favorites, categories, and reading progress are preserved.
  */
 class DefaultBackupRestoreRepository(
     private val context: Context,
     private val database: MangaFlowDatabase,
     private val searchHistoryRepository: SearchHistoryRepository,
     private val themePreferencesRepository: ThemePreferencesRepository,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val downloadsRootDir: File = File(context.filesDir, "downloads"),
+    private val thumbnailsRootDir: File = File(context.filesDir, "thumbnails"),
+    private val maxBackupBytes: Int = UrlSecurityPolicy.MAX_BACKUP_JSON_BYTES,
+    private val onSourcesRestored: (suspend () -> Unit)? = null,
+    private val watchedFolderDao: com.mangaflow.app.data.local.database.dao.WatchedFolderDao? = null
 ) : BackupRestoreRepository {
 
     private val json = Json {
@@ -181,16 +192,38 @@ class DefaultBackupRestoreRepository(
                     if (sourceId.isEmpty()) continue
                     val existing = sourceDao.getById(sourceId)
                     if (existing == null) {
+                        val resolvedKind = enumOrDefault(src.kind, SourceKind.AUTHORIZED_REMOTE)
+                        val safeBaseUrl = if (resolvedKind == SourceKind.LOCAL) {
+                            null
+                        } else {
+                            UrlSecurityPolicy.sanitizeBackupRemoteBaseUrl(src.baseUrl)
+                        }
+                        val resolvedConnectorType = if (resolvedKind == SourceKind.LOCAL) {
+                            "LOCAL"
+                        } else {
+                            src.connectorType.trim().ifBlank { "AUTHORIZED_JSON" }
+                        }
+                        val isHttpRestored = safeBaseUrl?.startsWith("http://", ignoreCase = true) == true
+                        val safeConnectorConfig = src.connectorConfigJson
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && it.length <= 16_384 }
                         sourceDao.saveSource(
                             MangaSourceEntity(
                                 sourceId = sourceId,
                                 name = src.name.ifBlank { sourceId },
-                                kind = enumOrDefault(src.kind, SourceKind.AUTHORIZED_REMOTE),
+                                kind = resolvedKind,
                                 languageCode = src.languageCode.ifBlank { "multi" },
-                                baseUrl = src.baseUrl?.takeIf { it.isNotBlank() },
+                                baseUrl = safeBaseUrl,
                                 isEnabled = src.isEnabled,
                                 sortOrder = src.sortOrder,
-                                createdAt = src.createdAt
+                                createdAt = src.createdAt,
+                                connectorType = resolvedConnectorType,
+                                allowLocalCleartextHttp = src.allowLocalCleartextHttp || isHttpRestored,
+                                timeoutMillis = src.timeoutMillis.coerceIn(1_000L, 60_000L),
+                                maxPageSize = src.maxPageSize.coerceIn(1, 100),
+                                connectorConfigJson = safeConnectorConfig,
+                                useWebViewCookies = src.useWebViewCookies && (resolvedKind != SourceKind.LOCAL),
+                                isArchived = src.isArchived
                             )
                         )
                         sourcesRestored++
@@ -240,25 +273,43 @@ class DefaultBackupRestoreRepository(
                     if (srcMangaKey.isEmpty()) continue
 
                     // Auto-register source if referenced directly by a manga record
-                    if (sourceDao.getById(srcId) == null) {
-                        sourceDao.saveSource(
-                            MangaSourceEntity(
-                                sourceId = srcId,
-                                name = srcId,
-                                kind = if (srcId == MangaSource.LOCAL_SOURCE_ID) {
-                                    SourceKind.LOCAL
-                                } else {
-                                    SourceKind.AUTHORIZED_REMOTE
-                                },
-                                languageCode = "multi",
-                                baseUrl = null,
-                                isEnabled = true,
-                                sortOrder = 10,
-                                createdAt = now
-                            )
+                    val resolvedSource = sourceDao.getById(srcId) ?: run {
+                        val createdSource = MangaSourceEntity(
+                            sourceId = srcId,
+                            name = srcId,
+                            kind = if (srcId == MangaSource.LOCAL_SOURCE_ID) {
+                                SourceKind.LOCAL
+                            } else {
+                                SourceKind.AUTHORIZED_REMOTE
+                            },
+                            languageCode = "multi",
+                            baseUrl = null,
+                            isEnabled = true,
+                            sortOrder = 10,
+                            createdAt = now
                         )
+                        sourceDao.saveSource(createdSource)
                         sourcesRestored++
+                        createdSource
                     }
+                    val isRemoteSource = resolvedSource.kind != SourceKind.LOCAL
+
+                    val safeCoverUri = UrlSecurityPolicy.sanitizeBackupAssetUri(
+                        rawUri = backupManga.coverUri,
+                        isRemoteSource = isRemoteSource,
+                        isRemoteChapter = false,
+                        context = context,
+                        downloadsRootDir = downloadsRootDir,
+                        thumbnailsRootDir = thumbnailsRootDir
+                    )
+                    val safePublicUri = UrlSecurityPolicy.sanitizeBackupAssetUri(
+                        rawUri = backupManga.publicUri,
+                        isRemoteSource = isRemoteSource,
+                        isRemoteChapter = false,
+                        context = context,
+                        downloadsRootDir = downloadsRootDir,
+                        thumbnailsRootDir = thumbnailsRootDir
+                    )
 
                     val existingManga = mangaDao.getEntityBySourceKey(srcId, srcMangaKey)
                     val backupStatus = enumOrDefault(backupManga.status, ReadingStatus.PLAN_TO_READ)
@@ -270,8 +321,8 @@ class DefaultBackupRestoreRepository(
                                 title = backupManga.title.ifBlank { srcMangaKey },
                                 author = backupManga.author,
                                 description = backupManga.description,
-                                coverUri = backupManga.coverUri,
-                                publicUri = backupManga.publicUri,
+                                coverUri = safeCoverUri,
+                                publicUri = safePublicUri,
                                 formatLabel = backupManga.formatLabel.ifBlank { "CBZ" },
                                 coverPaletteIndex = backupManga.coverPaletteIndex,
                                 inLibrary = backupManga.inLibrary,
@@ -289,8 +340,8 @@ class DefaultBackupRestoreRepository(
                                 title = existingManga.title.ifBlank { backupManga.title },
                                 author = existingManga.author.ifBlank { backupManga.author },
                                 description = existingManga.description.ifBlank { backupManga.description },
-                                coverUri = existingManga.coverUri ?: backupManga.coverUri,
-                                publicUri = existingManga.publicUri ?: backupManga.publicUri,
+                                coverUri = existingManga.coverUri ?: safeCoverUri,
+                                publicUri = existingManga.publicUri ?: safePublicUri,
                                 inLibrary = existingManga.inLibrary || backupManga.inLibrary,
                                 isFavorite = existingManga.isFavorite || backupManga.isFavorite,
                                 readingStatus = mergedStatus,
@@ -325,6 +376,19 @@ class DefaultBackupRestoreRepository(
                     for (backupCh in backupManga.chapters) {
                         val chKey = backupCh.sourceChapterKey.trim()
                         if (chKey.isEmpty()) continue
+                        val resolvedFormat = enumOrDefault(
+                            backupCh.sourceFormat,
+                            ChapterSourceFormat.CBZ
+                        )
+                        val safeSourceUri = UrlSecurityPolicy.sanitizeBackupAssetUri(
+                            rawUri = backupCh.sourceUri,
+                            isRemoteSource = isRemoteSource,
+                            isRemoteChapter = (resolvedFormat == ChapterSourceFormat.REMOTE),
+                            context = context,
+                            downloadsRootDir = downloadsRootDir,
+                            thumbnailsRootDir = thumbnailsRootDir
+                        ).orEmpty()
+
                         val existingCh = chapterDao.getEntityBySourceKey(mangaId, chKey)
                         val chId = if (existingCh == null) {
                             chapterDao.upsertBySourceKey(
@@ -333,11 +397,8 @@ class DefaultBackupRestoreRepository(
                                     sourceChapterKey = chKey,
                                     chapterNumber = backupCh.chapterNumber,
                                     title = backupCh.title.ifBlank { "Chapter ${backupCh.chapterNumber}" },
-                                    sourceUri = backupCh.sourceUri,
-                                    sourceFormat = enumOrDefault(
-                                        backupCh.sourceFormat,
-                                        ChapterSourceFormat.CBZ
-                                    ),
+                                    sourceUri = safeSourceUri,
+                                    sourceFormat = resolvedFormat,
                                     pageCount = backupCh.pageCount.coerceAtLeast(0),
                                     dateAdded = backupCh.dateAdded.takeIf { it > 0L } ?: now
                                 )
@@ -346,7 +407,7 @@ class DefaultBackupRestoreRepository(
                             chapterDao.upsertBySourceKey(
                                 existingCh.copy(
                                     title = existingCh.title.ifBlank { backupCh.title },
-                                    sourceUri = existingCh.sourceUri.ifBlank { backupCh.sourceUri },
+                                    sourceUri = existingCh.sourceUri.ifBlank { safeSourceUri },
                                     pageCount = maxOf(existingCh.pageCount, backupCh.pageCount)
                                 )
                             )
@@ -461,9 +522,55 @@ class DefaultBackupRestoreRepository(
                 readingDirection = enumOrDefault(rp.readingDirection, ReadingDirection.RIGHT_TO_LEFT),
                 background = enumOrDefault(rp.background, ReaderBackground.OBSIDIAN),
                 scaleType = enumOrDefault(rp.scaleType, ReaderScaleType.FIT_SCREEN),
-                fullscreenByDefault = rp.fullscreenByDefault
+                fullscreenByDefault = rp.fullscreenByDefault,
+                keepScreenOn = rp.keepScreenOn,
+                screenDimLevel = rp.screenDimLevel,
+                volumeKeysNavigation = rp.volumeKeysNavigation,
+                preloadPages = rp.preloadPages,
+                webtoonGapless = rp.webtoonGapless,
+                doublePageCoverOffset = rp.doublePageCoverOffset
+            ).normalized()
+        )
+        val lp = payload.libraryPreferences
+        themePreferencesRepository.setLibraryPreferences(
+            LibraryPreferences(
+                layoutMode = enumOrDefault(lp.layoutMode, LibraryLayoutMode.GRID),
+                sortOption = enumOrDefault(lp.sortOption, LibrarySortOption.LAST_READ),
+                chapterSortAscending = lp.chapterSortAscending
             )
         )
+
+        val currentUpdatePrefs = themePreferencesRepository.updateCheckPreferences.value
+        themePreferencesRepository.setUpdateCheckPreferences(
+            currentUpdatePrefs.copy(
+                intervalHours = payload.updateCheckPreferences.intervalHours,
+                wifiOnly = payload.updateCheckPreferences.wifiOnly
+            ).normalized()
+        )
+
+        if (watchedFolderDao != null && payload.watchedFolders.isNotEmpty()) {
+            for (folder in payload.watchedFolders) {
+                val safeTreeUri = UrlSecurityPolicy.sanitizeBackupAssetUri(
+                    rawUri = folder.treeUri,
+                    isRemoteSource = false,
+                    isRemoteChapter = false,
+                    context = context,
+                    downloadsRootDir = downloadsRootDir,
+                    thumbnailsRootDir = thumbnailsRootDir
+                ) ?: continue
+                if (watchedFolderDao.getByTreeUri(safeTreeUri) == null) {
+                    watchedFolderDao.upsert(
+                        com.mangaflow.app.data.local.database.entity.WatchedFolderEntity(
+                            treeUri = safeTreeUri,
+                            displayName = folder.displayName.trim().ifBlank { "Watched Folder" },
+                            isEnabled = folder.isEnabled
+                        )
+                    )
+                }
+            }
+        }
+
+        runCatching { onSourcesRestored?.invoke() }
 
         AppResult.Success(
             RestoreSummary(
@@ -507,7 +614,14 @@ class DefaultBackupRestoreRepository(
                 baseUrl = src.baseUrl,
                 isEnabled = src.isEnabled,
                 sortOrder = src.sortOrder,
-                createdAt = src.createdAt
+                createdAt = src.createdAt,
+                connectorType = src.connectorType,
+                allowLocalCleartextHttp = src.allowLocalCleartextHttp,
+                timeoutMillis = src.timeoutMillis,
+                maxPageSize = src.maxPageSize,
+                connectorConfigJson = src.connectorConfigJson,
+                useWebViewCookies = src.useWebViewCookies,
+                isArchived = src.isArchived
             )
         }
 
@@ -578,7 +692,16 @@ class DefaultBackupRestoreRepository(
         }.getOrDefault(emptyList())
 
         val themeMode = themePreferencesRepository.themeMode.value
-        val readerPrefs = themePreferencesRepository.readerPreferences.value
+        val readerPrefs = themePreferencesRepository.readerPreferences.value.normalized()
+        val libraryPrefs = themePreferencesRepository.libraryPreferences.value
+        val updatePrefs = themePreferencesRepository.updateCheckPreferences.value.normalized()
+        val watchedFolderRecords = watchedFolderDao?.getAll().orEmpty().map { folder ->
+            com.mangaflow.app.domain.backup.BackupWatchedFolderRecord(
+                treeUri = folder.treeUri,
+                displayName = folder.displayName,
+                isEnabled = folder.isEnabled
+            )
+        }
 
         return MangaFlowBackupPayload(
             schemaVersion = MangaFlowBackupPayload.CURRENT_SCHEMA_VERSION,
@@ -595,12 +718,33 @@ class DefaultBackupRestoreRepository(
                 readingDirection = readerPrefs.readingDirection.name,
                 background = readerPrefs.background.name,
                 scaleType = readerPrefs.scaleType.name,
-                fullscreenByDefault = readerPrefs.fullscreenByDefault
-            )
+                fullscreenByDefault = readerPrefs.fullscreenByDefault,
+                keepScreenOn = readerPrefs.keepScreenOn,
+                screenDimLevel = readerPrefs.screenDimLevel,
+                volumeKeysNavigation = readerPrefs.volumeKeysNavigation,
+                preloadPages = readerPrefs.preloadPages,
+                webtoonGapless = readerPrefs.webtoonGapless,
+                doublePageCoverOffset = readerPrefs.doublePageCoverOffset
+            ),
+            libraryPreferences = BackupLibraryPreferencesRecord(
+                layoutMode = libraryPrefs.layoutMode.name,
+                sortOption = libraryPrefs.sortOption.name,
+                chapterSortAscending = libraryPrefs.chapterSortAscending
+            ),
+            updateCheckPreferences = com.mangaflow.app.domain.backup.BackupUpdateCheckPreferencesRecord(
+                intervalHours = updatePrefs.intervalHours,
+                wifiOnly = updatePrefs.wifiOnly
+            ),
+            watchedFolders = watchedFolderRecords
         )
     }
 
     private fun parseAndValidateBackup(rawJson: String): AppResult<MangaFlowBackupPayload> {
+        if (rawJson.toByteArray(StandardCharsets.UTF_8).size > maxBackupBytes) {
+            return AppResult.Error(
+                "Backup file exceeds maximum allowed size (${maxBackupBytes / (1024 * 1024)} MiB)"
+            )
+        }
         val trimmed = rawJson.trim()
         if (trimmed.isEmpty()) {
             return AppResult.Error("Backup file is empty")
@@ -608,7 +752,7 @@ class DefaultBackupRestoreRepository(
         val payload = try {
             json.decodeFromString<MangaFlowBackupPayload>(trimmed)
         } catch (ser: SerializationException) {
-            return AppResult.Error("Invalid backup JSON: ${ser.message ?: "malformed payload"}", ser)
+            return AppResult.Error("Invalid backup JSON format. Ensure you selected a valid MangaFlow backup.", ser)
         } catch (illegal: IllegalArgumentException) {
             return AppResult.Error("Invalid backup structure: ${illegal.message ?: "bad format"}", illegal)
         }
@@ -640,6 +784,15 @@ class DefaultBackupRestoreRepository(
 
     private fun writeUriBytes(uri: Uri, bytes: ByteArray): Result<Unit> = runCatching {
         if (uri.scheme == "file") {
+            if (!UrlSecurityPolicy.isLocalFileUriAllowed(
+                    uri = uri,
+                    context = context,
+                    downloadsRootDir = downloadsRootDir,
+                    thumbnailsRootDir = thumbnailsRootDir
+                )
+            ) {
+                throw SecurityException("Cannot write backup to restricted path")
+            }
             val file = uri.path?.let(::File) ?: error("Invalid file URI path")
             file.parentFile?.mkdirs()
             FileOutputStream(file).use { out -> out.write(bytes) }
@@ -651,13 +804,36 @@ class DefaultBackupRestoreRepository(
     }
 
     private fun readUriText(uri: Uri): Result<String> = runCatching {
-        if (uri.scheme == "file") {
-            val file = uri.path?.let(::File) ?: error("Invalid file URI path")
-            FileInputStream(file).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-        } else {
-            context.contentResolver.openInputStream(uri)?.bufferedReader(StandardCharsets.UTF_8)
-                ?.use { it.readText() }
-                ?: error("ContentResolver returned null input stream for $uri")
+        when (uri.scheme?.lowercase()) {
+            "file" -> {
+                if (!UrlSecurityPolicy.isLocalFileUriAllowed(
+                        uri = uri,
+                        context = context,
+                        downloadsRootDir = downloadsRootDir,
+                        thumbnailsRootDir = thumbnailsRootDir
+                    )
+                ) {
+                    throw SecurityException("Access to restricted backup file path was blocked")
+                }
+                val file = uri.path?.let(::File) ?: error("Invalid file URI path")
+                FileInputStream(file).use { stream ->
+                    BoundedIo.readBoundedUtf8(
+                        input = stream,
+                        maxBytes = maxBackupBytes,
+                        resourceLabel = "Backup file"
+                    )
+                }
+            }
+            "content" -> {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BoundedIo.readBoundedUtf8(
+                        input = stream,
+                        maxBytes = maxBackupBytes,
+                        resourceLabel = "Backup file"
+                    )
+                } ?: error("ContentResolver returned null input stream for $uri")
+            }
+            else -> throw SecurityException("Unsupported backup URI scheme")
         }
     }
 

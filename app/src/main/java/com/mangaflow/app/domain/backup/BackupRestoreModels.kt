@@ -19,7 +19,10 @@ data class MangaFlowBackupPayload(
     val readingProgress: List<BackupReadingProgressRecord> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val themeMode: String = "DARK",
-    val readerPreferences: BackupReaderPreferencesRecord = BackupReaderPreferencesRecord()
+    val readerPreferences: BackupReaderPreferencesRecord = BackupReaderPreferencesRecord(),
+    val libraryPreferences: BackupLibraryPreferencesRecord = BackupLibraryPreferencesRecord(),
+    val updateCheckPreferences: BackupUpdateCheckPreferencesRecord = BackupUpdateCheckPreferencesRecord(),
+    val watchedFolders: List<BackupWatchedFolderRecord> = emptyList()
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION: Int = 1
@@ -36,7 +39,14 @@ data class BackupSourceRecord(
     val baseUrl: String? = null,
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val connectorType: String = "AUTHORIZED_JSON",
+    val allowLocalCleartextHttp: Boolean = false,
+    val timeoutMillis: Long = 10_000L,
+    val maxPageSize: Int = 20,
+    val connectorConfigJson: String? = null,
+    val useWebViewCookies: Boolean = false,
+    val isArchived: Boolean = false
 )
 
 @Serializable
@@ -95,7 +105,33 @@ data class BackupReaderPreferencesRecord(
     val readingDirection: String = "RIGHT_TO_LEFT",
     val background: String = "OBSIDIAN",
     val scaleType: String = "FIT_SCREEN",
-    val fullscreenByDefault: Boolean = true
+    val fullscreenByDefault: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    val screenDimLevel: Float = 0f,
+    val volumeKeysNavigation: Boolean = false,
+    val preloadPages: Int = 2,
+    val webtoonGapless: Boolean = false,
+    val doublePageCoverOffset: Boolean = true
+)
+
+@Serializable
+data class BackupLibraryPreferencesRecord(
+    val layoutMode: String = "GRID",
+    val sortOption: String = "LAST_READ",
+    val chapterSortAscending: Boolean = true
+)
+
+@Serializable
+data class BackupUpdateCheckPreferencesRecord(
+    val intervalHours: Int = 0,
+    val wifiOnly: Boolean = true
+)
+
+@Serializable
+data class BackupWatchedFolderRecord(
+    val treeUri: String,
+    val displayName: String,
+    val isEnabled: Boolean = true
 )
 
 data class BackupPreview(

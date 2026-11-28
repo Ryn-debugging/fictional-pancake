@@ -80,4 +80,19 @@
     <string name="nav_statistics">Reading Statistics</string>
     <string name="statistics_empty_title">No Statistics Yet</string>
     <string name="statistics_empty_subtitle">Add titles to your library and read chapters to track completion rates, sources, and weekly reading activity.</string>
+
+    <!-- Background downloads -->
+    <string name="download_channel_name">Chapter downloads</string>
+    <string name="download_channel_description">Progress of offline chapter downloads</string>
+    <string name="download_notification_title">Downloading chapters</string>
+    <string name="download_notification_preparing">Preparing download…</string>
+    <plurals name="download_notification_progress">
+        <item quantity="one">%1$d of %2$d page</item>
+        <item quantity="other">%1$d of %2$d pages</item>
+    </plurals>
+    <string name="download_action_pause">Pause</string>
+    <string name="download_action_cancel">Cancel</string>
+    <string name="notif_channel_library_updates_name">Library &amp; folder updates</string>
+    <string name="notif_channel_library_updates_desc">Notifies when new chapters are detected in your library or watched local folders.</string>
+    <string name="browser_screen_title">Source Browser</string>
 </resources>

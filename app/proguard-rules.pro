@@ -29,3 +29,10 @@
 
 # Keep Coil custom fetcher, mapper, and keyer components
 -keep class com.mangaflow.app.data.image.** { *; }
+
+# Keep security policy, bounded I/O, and encrypted credential store components
+-keep class com.mangaflow.app.core.security.** { *; }
+
+# Keep WorkManager workers & Jsoup HTML nodes cleanly under R8
+-keep class com.mangaflow.app.data.sync.** { *; }
+-dontwarn org.jsoup.nodes.Entities

@@ -1,6 +1,7 @@
 package com.mangaflow.app.domain.source
 
 import com.mangaflow.app.core.common.AppResult
+import com.mangaflow.app.domain.model.MangaSource
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -46,6 +47,16 @@ interface MangaSourceEngine {
     fun getConnector(sourceId: String): MangaSourceConnector?
 
     suspend fun syncRegisteredSources()
+
+    suspend fun restorePersistedSources()
+
+    suspend fun saveRemoteSource(request: RemoteSourceSaveRequest): AppResult<MangaSource>
+
+    suspend fun testRemoteConnection(request: RemoteSourceSaveRequest): SourceAvailabilityStatus
+
+    suspend fun getSourceDeletionImpact(sourceId: String): SourceDeletionImpact
+
+    suspend fun deleteOrDisconnectSource(sourceId: String, mode: SourceDeleteMode): AppResult<Unit>
 
     suspend fun getConfiguration(sourceId: String): SourceConfiguration?
 

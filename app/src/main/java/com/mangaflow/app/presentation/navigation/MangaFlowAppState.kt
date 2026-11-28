@@ -101,6 +101,22 @@ class MangaFlowAppState(
         }
     }
 
+    fun navigateToInAppBrowser(
+        sourceId: String,
+        initialUrl: String,
+        title: String = "Source Browser",
+        allowLocalCleartextHttp: Boolean = false
+    ) {
+        navController.navigate(
+            InAppBrowserRoute(
+                sourceId = sourceId,
+                initialUrl = initialUrl,
+                title = title,
+                allowLocalCleartextHttp = allowLocalCleartextHttp
+            )
+        )
+    }
+
     fun navigateBack() {
         navController.popBackStack()
     }

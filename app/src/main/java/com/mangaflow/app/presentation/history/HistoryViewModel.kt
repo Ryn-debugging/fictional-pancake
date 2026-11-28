@@ -10,12 +10,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
- * Reactive ViewModel streaming chronological reading history from [ReadingProgressRepository].
+ * Reactive ViewModel streaming chronological reading history and supporting per-entry,
+ * per-manga, and full history deletion via [ReadingProgressRepository].
  */
 class HistoryViewModel(
-    readingProgressRepository: ReadingProgressRepository
+    private val readingProgressRepository: ReadingProgressRepository
 ) : ViewModel() {
 
     val historyState: StateFlow<UiLoadState<List<ReadingHistoryItem>>> =
@@ -31,4 +33,22 @@ class HistoryViewModel(
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = UiLoadState.Success(emptyList())
             )
+
+    fun removeChapterFromHistory(chapterId: Long) {
+        viewModelScope.launch {
+            readingProgressRepository.clearHistoryForChapter(chapterId)
+        }
+    }
+
+    fun removeMangaFromHistory(mangaId: Long) {
+        viewModelScope.launch {
+            readingProgressRepository.clearHistoryForManga(mangaId)
+        }
+    }
+
+    fun clearAllHistory() {
+        viewModelScope.launch {
+            readingProgressRepository.clearAllHistory()
+        }
+    }
 }

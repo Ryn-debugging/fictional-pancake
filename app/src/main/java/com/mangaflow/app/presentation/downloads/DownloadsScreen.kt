@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -58,6 +59,7 @@ import com.mangaflow.app.core.designsystem.component.LoadingStateView
 import com.mangaflow.app.core.designsystem.component.ReadingProgressBar
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
 import com.mangaflow.app.core.util.formatStorageBytes
+import com.mangaflow.app.data.download.DownloadQueueSettings
 import com.mangaflow.app.domain.model.DownloadItem
 import com.mangaflow.app.domain.model.DownloadStatus
 import com.mangaflow.app.domain.model.ThemeMode
@@ -77,7 +79,12 @@ fun DownloadsScreen(
     onClearThumbnailCache: () -> Unit = {},
     onDeleteAllDownloads: () -> Unit = {},
     onDismissBanner: () -> Unit = {},
-    onRetryLoad: (() -> Unit)? = null
+    onRetryLoad: (() -> Unit)? = null,
+    onPauseAll: () -> Unit = {},
+    onResumeAll: () -> Unit = {},
+    onCancelAll: () -> Unit = {},
+    onSetMaxConcurrent: (Int) -> Unit = {},
+    onSetWifiOnly: (Boolean) -> Unit = {}
 ) {
     var showDeleteAllConfirm by rememberSaveable { mutableStateOf(false) }
 
@@ -241,6 +248,18 @@ fun DownloadsScreen(
                             )
                         }
 
+                        item(key = "queue_controls") {
+                            QueueControlsCard(
+                                settings = ui.queueSettings,
+                                hasEntries = ui.entries.isNotEmpty(),
+                                onPauseAll = onPauseAll,
+                                onResumeAll = onResumeAll,
+                                onCancelAll = onCancelAll,
+                                onSetMaxConcurrent = onSetMaxConcurrent,
+                                onSetWifiOnly = onSetWifiOnly
+                            )
+                        }
+
                         if (ui.entries.isEmpty()) {
                             item(key = "downloads_empty") {
                                 EmptyStateView(
@@ -343,6 +362,101 @@ private fun StorageSummaryCard(
 }
 
 @Composable
+private fun QueueControlsCard(
+    settings: DownloadQueueSettings,
+    hasEntries: Boolean,
+    onPauseAll: () -> Unit,
+    onResumeAll: () -> Unit,
+    onCancelAll: () -> Unit,
+    onSetMaxConcurrent: (Int) -> Unit,
+    onSetWifiOnly: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("downloads_queue_controls"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Download queue",
+                style = MaterialTheme.typography.titleSmall
+            )
+            if (hasEntries) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onPauseAll,
+                        modifier = Modifier.testTag("downloads_pause_all_button")
+                    ) { Text(text = "Pause all") }
+                    OutlinedButton(
+                        onClick = onResumeAll,
+                        modifier = Modifier.testTag("downloads_resume_all_button")
+                    ) { Text(text = "Resume all") }
+                    TextButton(
+                        onClick = onCancelAll,
+                        modifier = Modifier.testTag("downloads_cancel_all_button")
+                    ) { Text(text = "Cancel all") }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Parallel downloads: ${settings.maxConcurrent}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("downloads_concurrency_label")
+                )
+                Row {
+                    OutlinedButton(
+                        onClick = { onSetMaxConcurrent(settings.maxConcurrent - 1) },
+                        enabled = settings.maxConcurrent > DownloadQueueSettings.MIN_CONCURRENT,
+                        modifier = Modifier.testTag("downloads_concurrency_decrease")
+                    ) { Text(text = "−") }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { onSetMaxConcurrent(settings.maxConcurrent + 1) },
+                        enabled = settings.maxConcurrent < DownloadQueueSettings.MAX_CONCURRENT,
+                        modifier = Modifier.testTag("downloads_concurrency_increase")
+                    ) { Text(text = "+") }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Wi-Fi only", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = if (settings.wifiOnly) {
+                            "Downloads wait for an unmetered connection."
+                        } else {
+                            "Downloads may use mobile data."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.wifiOnly,
+                    onCheckedChange = onSetWifiOnly,
+                    modifier = Modifier.testTag("downloads_wifi_only_switch")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DownloadQueueCard(
     entry: DownloadEntryUiModel,
     onPause: () -> Unit,
@@ -399,6 +513,21 @@ private fun DownloadQueueCard(
                     trackHeight = 5.dp,
                     leadingLabel = "${item.downloadedPages} / ${item.totalPages} pages",
                     trailingLabel = "${(entry.progressFraction * 100).toInt()}%"
+                )
+            }
+
+            if (item.attemptCount > 0 &&
+                (item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.FAILED)
+            ) {
+                Text(
+                    text = if (item.status == DownloadStatus.QUEUED) {
+                        "Retrying — attempt ${item.attemptCount}/3 failed"
+                    } else {
+                        "Gave up after ${item.attemptCount} attempts"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("download_attempts_${item.chapterId}")
                 )
             }
 

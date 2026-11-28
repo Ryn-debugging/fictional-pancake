@@ -93,5 +93,6 @@ data class DownloadItem(
     val destinationUri: String? = null,
     val errorMessage: String? = null,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val attemptCount: Int = 0
 )

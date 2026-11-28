@@ -84,8 +84,16 @@ fun MangaCoverArt(
         )
 
         if (!coverUri.isNullOrBlank()) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val imageRequest = androidx.compose.runtime.remember(context, coverUri) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(coverUri)
+                    .size(coil.size.Size(360, 540))
+                    .crossfade(true)
+                    .build()
+            }
             AsyncImage(
-                model = coverUri,
+                model = imageRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

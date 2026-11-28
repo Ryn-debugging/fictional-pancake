@@ -27,6 +27,11 @@ class RoomMangaSourceRepository(
             .flowOn(dispatchers.io)
     }
 
+    override suspend fun getAllSources(): List<MangaSource> =
+        withContext(dispatchers.io) {
+            sourceDao.getAllSourcesOnce().map { it.toDomain() }
+        }
+
     override suspend fun getSourceById(sourceId: String): MangaSource? =
         withContext(dispatchers.io) {
             sourceDao.getById(sourceId)?.toDomain()
@@ -47,6 +52,18 @@ class RoomMangaSourceRepository(
     override suspend fun setSourceEnabled(sourceId: String, enabled: Boolean) {
         withContext(dispatchers.io) {
             sourceDao.setSourceEnabled(sourceId, enabled)
+        }
+    }
+
+    override suspend fun setSourceArchivedAndEnabled(sourceId: String, archived: Boolean, enabled: Boolean) {
+        withContext(dispatchers.io) {
+            sourceDao.setArchivedAndEnabled(sourceId, archived, enabled)
+        }
+    }
+
+    override suspend fun deleteSource(sourceId: String) {
+        withContext(dispatchers.io) {
+            sourceDao.deleteById(sourceId)
         }
     }
 }

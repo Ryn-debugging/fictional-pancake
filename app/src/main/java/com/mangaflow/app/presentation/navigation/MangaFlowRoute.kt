@@ -33,6 +33,14 @@ data object SearchRoute : MangaFlowRoute
 data object SettingsRoute : MangaFlowRoute
 
 @Serializable
+data class InAppBrowserRoute(
+    val sourceId: String,
+    val initialUrl: String,
+    val title: String = "Source Browser",
+    val allowLocalCleartextHttp: Boolean = false
+) : MangaFlowRoute
+
+@Serializable
 data object HistoryRoute : MangaFlowRoute
 
 @Serializable

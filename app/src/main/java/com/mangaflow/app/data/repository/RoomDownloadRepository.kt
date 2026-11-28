@@ -71,6 +71,24 @@ class RoomDownloadRepository(
         }
     }
 
+    override suspend fun setAttemptCount(chapterId: Long, attemptCount: Int) {
+        withContext(dispatchers.io) {
+            downloadDao.setAttemptCount(chapterId, attemptCount.coerceAtLeast(0))
+        }
+    }
+
+    override suspend fun resetStaleDownloading(): Int = withContext(dispatchers.io) {
+        downloadDao.resetStaleDownloading(System.currentTimeMillis())
+    }
+
+    override suspend fun getPendingDownloads(): List<DownloadItem> = withContext(dispatchers.io) {
+        downloadDao.getPendingOrdered().map { it.toDomain() }
+    }
+
+    override suspend fun getPausedDownloads(): List<DownloadItem> = withContext(dispatchers.io) {
+        downloadDao.getPausedOrdered().map { it.toDomain() }
+    }
+
     override suspend fun removeDownload(chapterId: Long) {
         withContext(dispatchers.io) {
             downloadDao.deleteByChapterId(chapterId)

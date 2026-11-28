@@ -1,6 +1,7 @@
 package com.mangaflow.app.data.source.connector
 
 import com.mangaflow.app.core.common.AppResult
+import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.data.source.dto.JsonCatalogResponseDto
 import com.mangaflow.app.data.source.dto.JsonChapterListResponseDto
 import com.mangaflow.app.data.source.dto.JsonHealthDto
@@ -24,6 +25,7 @@ import com.mangaflow.app.domain.source.SourceSearchQuery
 import com.mangaflow.app.domain.source.sourceErrorOrNull
 import com.mangaflow.app.domain.source.toAppError
 import com.mangaflow.app.domain.source.toHealthState
+import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlinx.serialization.SerializationException
@@ -32,14 +34,8 @@ import kotlinx.serialization.json.Json
 /**
  * Clean, standard connector for explicitly permitted / authorized JSON catalog APIs.
  * Performs no HTML scraping or access-control circumvention; communicates strictly with
- * structured JSON endpoints over an injectable [SourceHttpTransport].
- *
- * Expected endpoint contract relative to `baseUrl`:
- * - `GET /health` -> [JsonHealthDto]
- * - `GET /catalog/search?q=...&page=...&limit=...` -> [JsonCatalogResponseDto]
- * - `GET /manga/{sourceMangaKey}` -> [JsonMangaDto]
- * - `GET /manga/{sourceMangaKey}/chapters` -> [JsonChapterListResponseDto]
- * - `GET /chapters/{sourceChapterKey}/pages` -> [JsonPageListDto]
+ * structured JSON endpoints over an injectable [SourceHttpTransport] and enforces
+ * [UrlSecurityPolicy] on endpoint URLs, headers, and returned media links.
  */
 class AuthorizedJsonSourceConnector(
     override val metadata: SourceMetadata,
@@ -60,18 +56,23 @@ class AuthorizedJsonSourceConnector(
                 message = "Source '${metadata.name}' is disabled"
             )
         }
-        val baseUrl = resolveBaseUrl(config)
-            ?: return SourceAvailabilityStatus(
-                state = SourceHealthState.ERROR,
-                message = "Missing baseUrl for authorized source '${metadata.sourceId}'"
-            )
+        val baseUrl = when (val validated = resolveValidatedBaseUrl(config)) {
+            is AppResult.Error -> {
+                return SourceAvailabilityStatus(
+                    state = SourceHealthState.ERROR,
+                    message = validated.message
+                )
+            }
+            is AppResult.Success -> validated.data
+        }
 
         val startedAt = System.currentTimeMillis()
         val httpOutcome = httpTransport.executeAuthorizedGet(
             sourceId = metadata.sourceId,
-            url = "$baseUrl/health",
-            headers = buildHeaders(config),
-            timeoutMillis = config.timeoutMillis
+            url = "${baseUrl.toExternalForm().trimEnd('/')}/health",
+            headers = buildHeaders(config, baseUrl),
+            timeoutMillis = config.timeoutMillis,
+            allowLocalCleartextHttp = config.allowLocalCleartextHttp
         )
         val latency = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
 
@@ -123,9 +124,10 @@ class AuthorizedJsonSourceConnector(
         if (!config.isEnabled) {
             return SourceError.SourceDisabled(metadata.sourceId).toAppError()
         }
-        val baseUrl = resolveBaseUrl(config)
-            ?: return SourceError.InvalidPayload("Missing baseUrl for '${metadata.sourceId}'")
-                .toAppError()
+        val baseUrl = when (val validated = resolveValidatedBaseUrl(config)) {
+            is AppResult.Error -> return validated
+            is AppResult.Success -> validated.data
+        }
 
         val encodedQ = encodeSegment(query.query.trim())
         val categoriesParam = if (query.categories.isNotEmpty()) {
@@ -134,14 +136,15 @@ class AuthorizedJsonSourceConnector(
             ""
         }
         val statusParam = query.statusFilter?.let { "&status=${encodeSegment(it.name)}" }.orEmpty()
-        val url = "$baseUrl/catalog/search?q=$encodedQ&page=${query.page}&limit=${config.maxPageSize}$categoriesParam$statusParam"
+        val url = "${baseUrl.toExternalForm().trimEnd('/')}/catalog/search?q=$encodedQ&page=${query.page}&limit=${config.maxPageSize}$categoriesParam$statusParam"
 
         return when (
             val response = httpTransport.executeAuthorizedGet(
                 sourceId = metadata.sourceId,
                 url = url,
-                headers = buildHeaders(config),
-                timeoutMillis = config.timeoutMillis
+                headers = buildHeaders(config, baseUrl),
+                timeoutMillis = config.timeoutMillis,
+                allowLocalCleartextHttp = config.allowLocalCleartextHttp
             )
         ) {
             is AppResult.Error -> response
@@ -153,7 +156,8 @@ class AuthorizedJsonSourceConnector(
                     dto = decoded.data,
                     sourceId = metadata.sourceId,
                     requestedPage = query.page,
-                    maxPageSize = config.maxPageSize
+                    maxPageSize = config.maxPageSize,
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp
                 )
             }
         }
@@ -170,17 +174,19 @@ class AuthorizedJsonSourceConnector(
         if (key.isBlank()) {
             return SourceError.InvalidPayload("sourceMangaKey must not be blank").toAppError()
         }
-        val baseUrl = resolveBaseUrl(config)
-            ?: return SourceError.InvalidPayload("Missing baseUrl for '${metadata.sourceId}'")
-                .toAppError()
+        val baseUrl = when (val validated = resolveValidatedBaseUrl(config)) {
+            is AppResult.Error -> return validated
+            is AppResult.Success -> validated.data
+        }
 
-        val url = "$baseUrl/manga/${encodeSegment(key)}"
+        val url = "${baseUrl.toExternalForm().trimEnd('/')}/manga/${encodeSegment(key)}"
         return when (
             val response = httpTransport.executeAuthorizedGet(
                 sourceId = metadata.sourceId,
                 url = url,
-                headers = buildHeaders(config),
-                timeoutMillis = config.timeoutMillis
+                headers = buildHeaders(config, baseUrl),
+                timeoutMillis = config.timeoutMillis,
+                allowLocalCleartextHttp = config.allowLocalCleartextHttp
             )
         ) {
             is AppResult.Error -> response
@@ -190,7 +196,8 @@ class AuthorizedJsonSourceConnector(
                 is AppResult.Error -> decoded
                 is AppResult.Success -> SourceDtoMappers.mapMangaDetails(
                     dto = decoded.data,
-                    sourceId = metadata.sourceId
+                    sourceId = metadata.sourceId,
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp
                 )
             }
         }
@@ -207,17 +214,19 @@ class AuthorizedJsonSourceConnector(
         if (key.isBlank()) {
             return SourceError.InvalidPayload("sourceMangaKey must not be blank").toAppError()
         }
-        val baseUrl = resolveBaseUrl(config)
-            ?: return SourceError.InvalidPayload("Missing baseUrl for '${metadata.sourceId}'")
-                .toAppError()
+        val baseUrl = when (val validated = resolveValidatedBaseUrl(config)) {
+            is AppResult.Error -> return validated
+            is AppResult.Success -> validated.data
+        }
 
-        val url = "$baseUrl/manga/${encodeSegment(key)}/chapters"
+        val url = "${baseUrl.toExternalForm().trimEnd('/')}/manga/${encodeSegment(key)}/chapters"
         return when (
             val response = httpTransport.executeAuthorizedGet(
                 sourceId = metadata.sourceId,
                 url = url,
-                headers = buildHeaders(config),
-                timeoutMillis = config.timeoutMillis
+                headers = buildHeaders(config, baseUrl),
+                timeoutMillis = config.timeoutMillis,
+                allowLocalCleartextHttp = config.allowLocalCleartextHttp
             )
         ) {
             is AppResult.Error -> response
@@ -225,7 +234,10 @@ class AuthorizedJsonSourceConnector(
                 val decoded = decodeJson<JsonChapterListResponseDto>(response.data.body)
             ) {
                 is AppResult.Error -> decoded
-                is AppResult.Success -> SourceDtoMappers.mapChapterList(decoded.data)
+                is AppResult.Success -> SourceDtoMappers.mapChapterList(
+                    dto = decoded.data,
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp
+                )
             }
         }
     }
@@ -241,17 +253,19 @@ class AuthorizedJsonSourceConnector(
         if (key.isBlank()) {
             return SourceError.InvalidPayload("sourceChapterKey must not be blank").toAppError()
         }
-        val baseUrl = resolveBaseUrl(config)
-            ?: return SourceError.InvalidPayload("Missing baseUrl for '${metadata.sourceId}'")
-                .toAppError()
+        val baseUrl = when (val validated = resolveValidatedBaseUrl(config)) {
+            is AppResult.Error -> return validated
+            is AppResult.Success -> validated.data
+        }
 
-        val url = "$baseUrl/chapters/${encodeSegment(key)}/pages"
+        val url = "${baseUrl.toExternalForm().trimEnd('/')}/chapters/${encodeSegment(key)}/pages"
         return when (
             val response = httpTransport.executeAuthorizedGet(
                 sourceId = metadata.sourceId,
                 url = url,
-                headers = buildHeaders(config),
-                timeoutMillis = config.timeoutMillis
+                headers = buildHeaders(config, baseUrl),
+                timeoutMillis = config.timeoutMillis,
+                allowLocalCleartextHttp = config.allowLocalCleartextHttp
             )
         ) {
             is AppResult.Error -> response
@@ -259,22 +273,35 @@ class AuthorizedJsonSourceConnector(
                 val decoded = decodeJson<JsonPageListDto>(response.data.body)
             ) {
                 is AppResult.Error -> decoded
-                is AppResult.Success -> SourceDtoMappers.mapPageList(decoded.data)
+                is AppResult.Success -> SourceDtoMappers.mapPageList(
+                    dto = decoded.data,
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp
+                )
             }
         }
     }
 
-    private fun resolveBaseUrl(config: SourceConfiguration): String? =
-        (config.baseUrlOverride ?: metadata.baseUrl)
+    private fun resolveValidatedBaseUrl(config: SourceConfiguration): AppResult<URL> {
+        val raw = (config.baseUrlOverride ?: metadata.baseUrl)
             ?.trim()
             ?.trimEnd('/')
             ?.takeIf { it.isNotEmpty() }
+            ?: return SourceError.InvalidPayload("Missing baseUrl for '${metadata.sourceId}'")
+                .toAppError()
 
-    private fun buildHeaders(config: SourceConfiguration): Map<String, String> =
+        return UrlSecurityPolicy.validateRemoteEndpointUrl(
+            rawUrl = raw,
+            allowLocalCleartextHttp = config.allowLocalCleartextHttp
+        )
+    }
+
+    private fun buildHeaders(config: SourceConfiguration, targetUrl: URL): Map<String, String> =
         buildMap {
             put("Accept", "application/json")
-            config.apiKeyHeader?.trim()?.takeIf { it.isNotEmpty() }?.let { token ->
-                put("Authorization", token)
+            if (UrlSecurityPolicy.shouldAttachAuthorizationHeader(targetUrl)) {
+                config.apiKeyHeader?.trim()?.takeIf { it.isNotEmpty() }?.let { token ->
+                    put("Authorization", token)
+                }
             }
         }
 

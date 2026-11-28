@@ -3,9 +3,17 @@ package com.mangaflow.app.core.di
 import android.content.Context
 import com.mangaflow.app.core.common.DefaultDispatcherProvider
 import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.core.security.AndroidKeyStoreCredentialCipher
+import com.mangaflow.app.core.security.CredentialCipher
+import com.mangaflow.app.core.security.EncryptedFileSourceCredentialStore
+import com.mangaflow.app.core.security.SourceCredentialStore
 import com.mangaflow.app.data.backup.DefaultBackupRestoreRepository
 import com.mangaflow.app.data.backup.PersistentUserPreferencesRepository
 import com.mangaflow.app.data.download.DefaultOfflineDownloadManager
+import com.mangaflow.app.data.download.InMemoryDownloadSettingsStore
+import com.mangaflow.app.data.download.SharedPreferencesDownloadSettingsStore
+import com.mangaflow.app.data.download.work.WorkManagerDownloadScheduler
+import com.mangaflow.app.data.image.ImageCacheManager
 import com.mangaflow.app.data.importer.ThumbnailGenerator
 import com.mangaflow.app.data.local.database.MangaFlowDatabase
 import com.mangaflow.app.data.reader.LocalChapterPageLoader
@@ -42,6 +50,9 @@ import java.io.File
 interface AppContainer {
     val applicationContext: Context
     val dispatchers: DispatcherProvider
+    val downloadsRootDir: File
+    val thumbnailsRootDir: File
+    val imageCacheManager: ImageCacheManager
     val database: MangaFlowDatabase
     val themePreferencesRepository: ThemePreferencesRepository
     val mangaSourceRepository: MangaSourceRepository
@@ -54,8 +65,12 @@ interface AppContainer {
     val backupRestoreRepository: BackupRestoreRepository
     val searchHistoryRepository: SearchHistoryRepository
     val localImportRepository: LocalImportRepository
+    val watchedFolderRepository: com.mangaflow.app.domain.repository.WatchedFolderRepository
+    val libraryUpdateScheduler: com.mangaflow.app.data.sync.LibraryUpdateScheduler
+    val webCookieBridge: com.mangaflow.app.data.source.network.WebCookieBridge
     val chapterPageLoader: LocalChapterPageLoader
     val sourceHttpTransport: SourceHttpTransport
+    val sourceCredentialStore: SourceCredentialStore
     val sourceEngine: MangaSourceEngine
 }
 
@@ -70,12 +85,31 @@ class DefaultAppContainer(
     preferencesFileOverride: File? = null,
     downloadsRootOverride: File? = null,
     thumbnailsRootOverride: File? = null,
-    databaseProvider: ((Context) -> MangaFlowDatabase)? = null
+    credentialsFileOverride: File? = null,
+    credentialCipherOverride: CredentialCipher? = null,
+    credentialStoreOverride: SourceCredentialStore? = null,
+    databaseProvider: ((Context) -> MangaFlowDatabase)? = null,
+    backgroundDownloads: Boolean = false,
+    imageCacheDirOverride: File? = null
 ) : AppContainer {
 
     override val applicationContext: Context = context.applicationContext
 
     override val dispatchers: DispatcherProvider = dispatcherProvider
+
+    override val downloadsRootDir: File =
+        downloadsRootOverride ?: File(applicationContext.filesDir, "downloads")
+
+    override val thumbnailsRootDir: File =
+        thumbnailsRootOverride ?: File(applicationContext.filesDir, "thumbnails")
+
+    override val imageCacheManager: ImageCacheManager by lazy {
+        ImageCacheManager(
+            context = applicationContext,
+            dispatchers = dispatchers,
+            cacheDirOverride = imageCacheDirOverride
+        )
+    }
 
     override val database: MangaFlowDatabase by lazy {
         databaseProvider?.invoke(applicationContext)
@@ -144,7 +178,7 @@ class DefaultAppContainer(
     private val thumbnailGenerator: ThumbnailGenerator by lazy {
         ThumbnailGenerator(
             context = applicationContext,
-            thumbnailsDirOverride = thumbnailsRootOverride
+            thumbnailsDirOverride = thumbnailsRootDir
         )
     }
 
@@ -165,12 +199,45 @@ class DefaultAppContainer(
             context = applicationContext,
             dispatchers = dispatchers,
             sourceEngineProvider = { sourceEngine },
-            downloadRepository = downloadRepository
+            downloadRepository = downloadRepository,
+            downloadsRootDir = downloadsRootDir
         )
     }
 
+    override val watchedFolderRepository: com.mangaflow.app.domain.repository.WatchedFolderRepository by lazy {
+        com.mangaflow.app.data.repository.RoomWatchedFolderRepository(
+            watchedFolderDao = database.watchedFolderDao()
+        )
+    }
+
+    override val libraryUpdateScheduler: com.mangaflow.app.data.sync.LibraryUpdateScheduler by lazy {
+        if (backgroundDownloads) {
+            com.mangaflow.app.data.sync.WorkManagerLibraryUpdateScheduler(applicationContext)
+        } else {
+            com.mangaflow.app.data.sync.NoOpLibraryUpdateScheduler()
+        }
+    }
+
+    override val webCookieBridge: com.mangaflow.app.data.source.network.WebCookieBridge by lazy {
+        com.mangaflow.app.data.source.network.AndroidWebCookieBridge()
+    }
+
     override val sourceHttpTransport: SourceHttpTransport by lazy {
-        httpTransportOverride ?: UrlConnectionSourceHttpTransport(dispatchers = dispatchers)
+        httpTransportOverride ?: UrlConnectionSourceHttpTransport(
+            dispatchers = dispatchers,
+            cookieBridge = webCookieBridge
+        )
+    }
+
+    override val sourceCredentialStore: SourceCredentialStore by lazy {
+        credentialStoreOverride ?: EncryptedFileSourceCredentialStore(
+            storageFile = credentialsFileOverride ?: File(
+                File(applicationContext.filesDir, EncryptedFileSourceCredentialStore.SECURITY_DIR_NAME),
+                EncryptedFileSourceCredentialStore.DEFAULT_FILE_NAME
+            ),
+            cipher = credentialCipherOverride ?: AndroidKeyStoreCredentialCipher(),
+            dispatchers = dispatchers
+        )
     }
 
     private val localSourceConnector: MangaSourceConnector by lazy {
@@ -189,7 +256,12 @@ class DefaultAppContainer(
             chapterRepository = chapterRepository,
             categoryRepository = categoryRepository,
             dispatchers = dispatchers,
-            builtInLocalConnector = localSourceConnector
+            builtInLocalConnector = localSourceConnector,
+            httpTransport = sourceHttpTransport,
+            credentialStore = sourceCredentialStore,
+            downloadRepository = downloadRepository,
+            downloadsRootDir = downloadsRootDir,
+            database = database
         )
     }
 
@@ -202,8 +274,19 @@ class DefaultAppContainer(
             sourceEngineProvider = { sourceEngine },
             httpTransport = sourceHttpTransport,
             dispatchers = dispatchers,
-            downloadsRootOverride = downloadsRootOverride,
-            thumbnailsRootOverride = thumbnailsRootOverride
+            downloadsRootOverride = downloadsRootDir,
+            thumbnailsRootOverride = thumbnailsRootDir,
+            scheduler = if (backgroundDownloads) {
+                WorkManagerDownloadScheduler(applicationContext)
+            } else {
+                null
+            },
+            settingsStore = if (backgroundDownloads) {
+                SharedPreferencesDownloadSettingsStore(applicationContext)
+            } else {
+                InMemoryDownloadSettingsStore()
+            },
+            imageCacheManager = imageCacheManager
         )
     }
 
@@ -213,7 +296,11 @@ class DefaultAppContainer(
             database = database,
             searchHistoryRepository = searchHistoryRepository,
             themePreferencesRepository = themePreferencesRepository,
-            dispatchers = dispatchers
+            dispatchers = dispatchers,
+            downloadsRootDir = downloadsRootDir,
+            thumbnailsRootDir = thumbnailsRootDir,
+            onSourcesRestored = { sourceEngine.restorePersistedSources() },
+            watchedFolderDao = database.watchedFolderDao()
         )
     }
 }
