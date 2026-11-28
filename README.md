@@ -3,10 +3,19 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20API%2026--35-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20Material%203-4285F4)
-![Version](https://img.shields.io/badge/Version-1.0.0-blue)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.0.0)
 ![Tests](https://img.shields.io/badge/Tests-123%20Passed%20%7C%200%20Lint%20Issues-brightgreen)
 
 **MangaFlow** adalah aplikasi pembaca manga dan komik Android yang ringan, mengutamakan mode **offline-first**, dan mendukung berbagai sumber baca. Kamu bisa membaca arsip komik lokal (`.cbz`/`.zip`/folder gambar) sekaligus menelusuri sumber web terbuka dengan **In-App Browser** bawaan untuk login akun secara aman.
+
+---
+
+## Download APK (v1.0.0)
+
+Langsung unduh APK siap instal tanpa perlu compile ulang lewat halaman resmi **[GitHub Releases v1.0.0](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.0.0)**:
+
+- **File APK:** `MangaFlow-v1.0.0-releaseLocal.apk` (**2.4 MB**, optimasi R8 + Baseline Profile, langsung bisa diinstal di Android 8.0+)
+- **SHA-256:** `98aaea3134f0522823a4deb7c1c55d6309e5c816a3289b0cf48900318a57df03`
 
 ---
 
@@ -25,9 +34,9 @@
 
 ---
 
-## Cara Build & Pasang APK
+## Cara Build Sendiri dari Source
 
-Untuk penggunaan langsung di HP Android, gunakan build **`releaseLocal`** karena sudah dikompresi dengan R8 (`~2.4 MB`) dan langsung siap diinstal.
+Jika ingin membuild sendiri dari repository ini, gunakan varian **`releaseLocal`** agar ukurannya kecil (`~2.4 MB`) dan langsung bisa diinstal.
 
 | Varian APK | Lokasi File | Ukuran | Keterangan |
 | --- | --- | --- | --- |
