@@ -55,8 +55,29 @@
     <string name="settings_sources_title">Manga Sources</string>
     <string name="settings_sources_subtitle">Manage Local Storage and authorized JSON catalog connectors.</string>
     <string name="settings_sources_action">Manage Sources</string>
+    <string name="settings_storage_title">Storage Management</string>
+    <string name="settings_storage_subtitle">Monitor offline downloaded chapters and cached cover thumbnails.</string>
+    <string name="settings_downloads_action">Manage Downloads</string>
+    <string name="settings_clear_thumbnails_action">Clear Thumbnail Cache</string>
+    <string name="settings_backup_title">Backup &amp; Restore</string>
+    <string name="settings_backup_subtitle">Export or non-destructively restore your library, categories, progress, and preferences.</string>
+    <string name="settings_export_backup_action">Export Backup (JSON)</string>
+    <string name="settings_import_backup_action">Restore Backup (JSON)</string>
+    <string name="settings_statistics_title">Reading Statistics</string>
+    <string name="settings_statistics_subtitle">Inspect completion rates, source breakdowns, and 7-day reading activity.</string>
+    <string name="settings_statistics_action">View Statistics</string>
     <string name="settings_showcase_title">UI Preview Showcase</string>
     <string name="settings_showcase_subtitle">Temporarily populate screens with sample preview cards to inspect Phase 2 layouts.</string>
     <string name="settings_about_title">About MangaFlow</string>
     <string name="settings_about_body">Offline-first native Android manga and comic reader. Local storage and explicitly authorized JSON catalogs only — no unauthorized scraping or tracking.</string>
+
+    <!-- Downloads -->
+    <string name="nav_downloads">Offline Downloads</string>
+    <string name="downloads_empty_title">No Offline Downloads</string>
+    <string name="downloads_empty_subtitle">Chapters you download from authorized sources will appear here with offline reading support and storage tracking.</string>
+
+    <!-- Statistics -->
+    <string name="nav_statistics">Reading Statistics</string>
+    <string name="statistics_empty_title">No Statistics Yet</string>
+    <string name="statistics_empty_subtitle">Add titles to your library and read chapters to track completion rates, sources, and weekly reading activity.</string>
 </resources>

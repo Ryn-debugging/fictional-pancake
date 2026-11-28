@@ -66,6 +66,12 @@ interface ReadingProgressDao {
     )
     fun observeRecentHistory(limit: Int = 50): Flow<List<ReadingHistoryWithDetailRow>>
 
+    @Query("SELECT * FROM reading_progress ORDER BY last_read_at DESC, id DESC")
+    fun observeAllProgress(): Flow<List<ReadingProgressEntity>>
+
+    @Query("SELECT * FROM reading_progress ORDER BY last_read_at DESC, id DESC")
+    suspend fun getAllProgress(): List<ReadingProgressEntity>
+
     @Query("DELETE FROM reading_progress WHERE manga_id = :mangaId")
     suspend fun deleteForManga(mangaId: Long)
 }

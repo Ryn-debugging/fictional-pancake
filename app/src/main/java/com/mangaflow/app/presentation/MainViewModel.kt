@@ -24,8 +24,7 @@ class MainViewModel(
 
     val themeMode: StateFlow<ThemeMode> = themePreferencesRepository.themeMode
 
-    private val _readerPreferences = MutableStateFlow(ReaderPreferences())
-    val readerPreferences: StateFlow<ReaderPreferences> = _readerPreferences.asStateFlow()
+    val readerPreferences: StateFlow<ReaderPreferences> = themePreferencesRepository.readerPreferences
 
     private val _isPreviewShowcaseEnabled = MutableStateFlow(false)
     val isPreviewShowcaseEnabled: StateFlow<Boolean> = _isPreviewShowcaseEnabled.asStateFlow()
@@ -37,15 +36,21 @@ class MainViewModel(
     }
 
     fun setDefaultReaderMode(mode: ReaderMode) {
-        _readerPreferences.update { it.copy(defaultMode = mode) }
+        viewModelScope.launch {
+            themePreferencesRepository.setDefaultReaderMode(mode)
+        }
     }
 
     fun setReadingDirection(direction: ReadingDirection) {
-        _readerPreferences.update { it.copy(readingDirection = direction) }
+        viewModelScope.launch {
+            themePreferencesRepository.setReadingDirection(direction)
+        }
     }
 
     fun setReaderBackground(background: ReaderBackground) {
-        _readerPreferences.update { it.copy(background = background) }
+        viewModelScope.launch {
+            themePreferencesRepository.setReaderBackground(background)
+        }
     }
 
     fun setPreviewShowcaseEnabled(enabled: Boolean) {

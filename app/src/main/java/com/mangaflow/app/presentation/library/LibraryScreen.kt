@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
@@ -102,7 +103,8 @@ fun LibraryScreen(
     onRetry: (() -> Unit)? = null,
     categories: List<Category> = emptyList(),
     onCreateCategory: ((String) -> Unit)? = null,
-    onDeleteCategory: ((Long) -> Unit)? = null
+    onDeleteCategory: ((Long) -> Unit)? = null,
+    onOpenDownloads: (() -> Unit)? = null
 ) {
     var layoutMode by rememberSaveable { mutableStateOf(initialLayoutMode) }
     var selectedStatus by rememberSaveable { mutableStateOf<ReadingStatus?>(null) }
@@ -171,6 +173,18 @@ fun LibraryScreen(
                     )
                 },
                 actions = {
+                    if (onOpenDownloads != null) {
+                        IconButton(
+                            onClick = onOpenDownloads,
+                            modifier = Modifier.testTag("library_open_downloads_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DownloadForOffline,
+                                contentDescription = stringResource(R.string.nav_downloads)
+                            )
+                        }
+                    }
+
                     if (onCreateCategory != null) {
                         IconButton(
                             onClick = { showCategoryManagerDialog = true },

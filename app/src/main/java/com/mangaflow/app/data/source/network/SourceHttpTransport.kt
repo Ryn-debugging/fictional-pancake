@@ -34,11 +34,24 @@ interface SourceHttpTransport {
         headers: Map<String, String> = emptyMap(),
         timeoutMillis: Long = 10_000L
     ): SourceHttpResponse
+
+    suspend fun getBytes(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        timeoutMillis: Long = 15_000L
+    ): ByteArray {
+        val response = get(url = url, headers = headers, timeoutMillis = timeoutMillis)
+        if (response.statusCode !in 200..299) {
+            throw IOException("HTTP ${response.statusCode} fetching binary resource")
+        }
+        return response.body.toByteArray(Charsets.ISO_8859_1)
+    }
 }
 
 /**
  * Standard [HttpURLConnection]-backed [SourceHttpTransport] for authorized HTTPS/HTTP JSON
- * catalog endpoints with explicit connect/read timeouts and coroutine cancellation support.
+ * catalog endpoints and binary page asset downloads with explicit connect/read timeouts and
+ * coroutine cancellation support.
  */
 class UrlConnectionSourceHttpTransport(
     private val dispatchers: DispatcherProvider
@@ -87,6 +100,54 @@ class UrlConnectionSourceHttpTransport(
                     )
                 } finally {
                     connection.disconnect()
+                }
+            }
+        }
+    }
+
+    override suspend fun getBytes(
+        url: String,
+        headers: Map<String, String>,
+        timeoutMillis: Long
+    ): ByteArray {
+        val safeTimeout = timeoutMillis.coerceAtLeast(100L)
+        return withTimeout(safeTimeout) {
+            withContext(dispatchers.io) {
+                val parsedUrl = URL(url)
+                val protocol = parsedUrl.protocol.lowercase()
+                when (protocol) {
+                    "file" -> {
+                        val file = runCatching { java.io.File(parsedUrl.toURI()) }
+                            .getOrElse { java.io.File(parsedUrl.path) }
+                        if (!file.isFile || !file.canRead()) {
+                            throw IOException("Local file not readable: $url")
+                        }
+                        file.readBytes()
+                    }
+                    "http", "https" -> {
+                        val connection = (parsedUrl.openConnection() as HttpURLConnection).apply {
+                            requestMethod = "GET"
+                            connectTimeout = safeTimeout.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                            readTimeout = safeTimeout.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                            instanceFollowRedirects = true
+                            setRequestProperty("Accept", "image/*, */*")
+                            headers.forEach { (key, value) ->
+                                setRequestProperty(key, value)
+                            }
+                        }
+                        try {
+                            val statusCode = connection.responseCode
+                            if (statusCode !in 200..299) {
+                                throw IOException("HTTP $statusCode fetching '$url'")
+                            }
+                            connection.inputStream?.use { stream ->
+                                stream.readBytes()
+                            } ?: throw IOException("Empty binary stream for '$url'")
+                        } finally {
+                            connection.disconnect()
+                        }
+                    }
+                    else -> throw IllegalArgumentException("Unsupported URL protocol '$protocol'")
                 }
             }
         }

@@ -67,6 +67,30 @@ interface CategoryDao {
     @Query("DELETE FROM manga_categories WHERE manga_id = :mangaId")
     suspend fun clearCategoriesForManga(mangaId: Long)
 
+    @Query("SELECT * FROM categories ORDER BY sort_order ASC, name COLLATE NOCASE ASC")
+    suspend fun getAllCategories(): List<CategoryEntity>
+
+    @Query(
+        """
+        SELECT cat.* FROM categories cat
+        INNER JOIN manga_categories mc ON mc.category_id = cat.id
+        WHERE mc.manga_id = :mangaId
+        ORDER BY cat.sort_order ASC, cat.name COLLATE NOCASE ASC
+        """
+    )
+    suspend fun getCategoriesForMangaSync(mangaId: Long): List<CategoryEntity>
+
+    @Transaction
+    suspend fun addCategoriesToManga(mangaId: Long, categoryIds: Set<Long>) {
+        if (categoryIds.isNotEmpty()) {
+            insertCrossRefs(
+                categoryIds.map { categoryId ->
+                    MangaCategoryCrossRef(mangaId = mangaId, categoryId = categoryId)
+                }
+            )
+        }
+    }
+
     @Transaction
     suspend fun replaceCategoriesForManga(mangaId: Long, categoryIds: Set<Long>) {
         clearCategoriesForManga(mangaId)

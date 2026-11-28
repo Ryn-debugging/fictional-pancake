@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
  */
 interface ReadingProgressRepository {
     fun observeRecentHistory(limit: Int = 50): Flow<List<ReadingHistoryItem>>
+    fun observeAllProgress(): Flow<List<ReadingProgressRecord>> = kotlinx.coroutines.flow.flowOf(emptyList())
     fun observeProgressForChapter(chapterId: Long): Flow<ReadingProgressRecord?>
     suspend fun getProgressForChapter(chapterId: Long): ReadingProgressRecord?
     suspend fun recordProgress(

@@ -6,9 +6,11 @@ import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.data.reader.LocalChapterPageLoader
 import com.mangaflow.app.domain.model.ChapterSourceFormat
+import com.mangaflow.app.domain.model.DownloadStatus
 import com.mangaflow.app.domain.model.ReaderPageSource
 import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.repository.ChapterRepository
+import com.mangaflow.app.domain.repository.DownloadRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
 import com.mangaflow.app.domain.source.MangaSourceEngine
@@ -19,19 +21,23 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel resolving chapter reader sessions (including streaming local page descriptors
- * and authorized remote source pages) from Room and persisting reading progress.
+ * ViewModel resolving chapter reader sessions (prioritizing completed offline downloads,
+ * streaming local page descriptors, and authorized remote source pages) from Room and
+ * persisting reading progress.
  */
 class ReaderViewModel(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
     private val readingProgressRepository: ReadingProgressRepository,
     private val chapterPageLoader: LocalChapterPageLoader? = null,
-    private val sourceEngine: MangaSourceEngine? = null
+    private val sourceEngine: MangaSourceEngine? = null,
+    private val downloadRepository: DownloadRepository? = null
 ) : ViewModel() {
 
     private val promotedMangaIds = ConcurrentHashMap.newKeySet<Long>()
-    private val lastSavedProgressByChapter = ConcurrentHashMap<Long, SavedProgressSnapshot>()
+    private val latestRequestedProgressByChapter = ConcurrentHashMap<Long, SavedProgressSnapshot>()
+    private val lastPersistedProgressByChapter = ConcurrentHashMap<Long, SavedProgressSnapshot>()
+    private val progressWriteMutex = kotlinx.coroutines.sync.Mutex()
 
     fun observeSession(mangaId: Long, chapterId: Long): Flow<UiLoadState<ReaderSessionModel>?> =
         combine(
@@ -42,7 +48,10 @@ class ReaderViewModel(
             val currentIndex = chapters.indexOfFirst { it.id == chapterId }
             val chapter = if (currentIndex >= 0) chapters[currentIndex] else null
             if (manga != null && chapter != null) {
+                val offlinePages = chapterPageLoader?.resolveCompletedOfflinePages(chapter.id)
+                    ?: resolveOfflinePagesViaRepository(chapter.id)
                 val pagesResult = when {
+                    offlinePages != null -> AppResult.Success(offlinePages)
                     chapter.sourceFormat == ChapterSourceFormat.REMOTE && sourceEngine != null -> {
                         val key = chapter.sourceChapterKey.ifBlank { chapter.sourceUri }
                         when (val remotePages = sourceEngine.getChapterPages(manga.sourceId, key)) {
@@ -115,38 +124,66 @@ class ReaderViewModel(
         val normalizedTotal = totalPages.coerceAtLeast(1)
         val normalizedOffset = scrollOffset.coerceAtLeast(0)
         val snapshot = SavedProgressSnapshot(
+            mangaId = mangaId,
             page = normalizedPage,
             totalPages = normalizedTotal,
             scrollOffset = normalizedOffset
         )
-        if (lastSavedProgressByChapter[chapterId] == snapshot) {
+        if (latestRequestedProgressByChapter[chapterId] == snapshot &&
+            lastPersistedProgressByChapter[chapterId] == snapshot
+        ) {
             return
         }
-        lastSavedProgressByChapter[chapterId] = snapshot
+        latestRequestedProgressByChapter[chapterId] = snapshot
 
         viewModelScope.launch {
-            if (chapterRepository.getChapterById(chapterId) != null) {
-                readingProgressRepository.recordProgress(
-                    mangaId = mangaId,
-                    chapterId = chapterId,
-                    currentPage = normalizedPage,
-                    totalPages = normalizedTotal,
-                    scrollOffset = normalizedOffset
-                )
-                if (promotedMangaIds.add(mangaId)) {
-                    val manga = mangaRepository.getMangaById(mangaId)
-                    if (manga != null && manga.status == ReadingStatus.PLAN_TO_READ) {
-                        mangaRepository.updateReadingStatus(
-                            mangaId = mangaId,
-                            status = ReadingStatus.READING
-                        )
+            progressWriteMutex.lock()
+            try {
+                val target = latestRequestedProgressByChapter[chapterId] ?: return@launch
+                if (lastPersistedProgressByChapter[chapterId] == target) {
+                    return@launch
+                }
+                if (chapterRepository.getChapterById(chapterId) != null) {
+                    readingProgressRepository.recordProgress(
+                        mangaId = target.mangaId,
+                        chapterId = chapterId,
+                        currentPage = target.page,
+                        totalPages = target.totalPages,
+                        scrollOffset = target.scrollOffset
+                    )
+                    lastPersistedProgressByChapter[chapterId] = target
+                    if (promotedMangaIds.add(target.mangaId)) {
+                        val manga = mangaRepository.getMangaById(target.mangaId)
+                        if (manga != null && manga.status == ReadingStatus.PLAN_TO_READ) {
+                            mangaRepository.updateReadingStatus(
+                                mangaId = target.mangaId,
+                                status = ReadingStatus.READING
+                            )
+                        }
                     }
                 }
+            } finally {
+                progressWriteMutex.unlock()
             }
         }
     }
 
+    private suspend fun resolveOfflinePagesViaRepository(chapterId: Long): List<ReaderPageSource>? {
+        val downloadRepo = downloadRepository ?: return null
+        val download = downloadRepo.getDownloadForChapter(chapterId) ?: return null
+        if (download.status != DownloadStatus.COMPLETED) return null
+        val uriStr = download.destinationUri?.takeIf { it.isNotBlank() } ?: return null
+        val dir = com.mangaflow.app.data.download.DefaultOfflineDownloadManager.uriToFile(uriStr)
+            ?: return null
+        val pageFiles = com.mangaflow.app.data.download.DefaultOfflineDownloadManager.listValidPageFiles(dir)
+        if (pageFiles.isEmpty()) return null
+        return pageFiles.map { file ->
+            ReaderPageSource.DirectUri(android.net.Uri.fromFile(file).toString())
+        }
+    }
+
     private data class SavedProgressSnapshot(
+        val mangaId: Long,
         val page: Int,
         val totalPages: Int,
         val scrollOffset: Int

@@ -17,10 +17,11 @@ import java.util.zip.ZipInputStream
  * without decoding full-resolution comic pages into memory when avoidable.
  */
 class ThumbnailGenerator(
-    private val context: Context
+    private val context: Context,
+    private val thumbnailsDirOverride: File? = null
 ) {
     private val thumbnailsDir: File
-        get() = File(context.filesDir, "thumbnails").apply { mkdirs() }
+        get() = (thumbnailsDirOverride ?: File(context.filesDir, "thumbnails")).apply { mkdirs() }
 
     /**
      * Generates a cached thumbnail from a direct image stream and returns a `file://` URI string,

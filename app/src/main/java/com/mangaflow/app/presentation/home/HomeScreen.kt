@@ -14,14 +14,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -42,6 +48,7 @@ import com.mangaflow.app.core.designsystem.component.MangaGridCard
 import com.mangaflow.app.core.designsystem.component.MangaListRowCard
 import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
+import com.mangaflow.app.core.util.formatStorageBytes
 import com.mangaflow.app.domain.model.CollectionStats
 import com.mangaflow.app.domain.model.MangaItem
 import com.mangaflow.app.domain.model.ThemeMode
@@ -54,7 +61,11 @@ data class HomeDashboardData(
     val stats: CollectionStats = CollectionStats(),
     val continueReading: MangaItem? = null,
     val recentlyRead: List<MangaItem> = emptyList(),
-    val recentlyAdded: List<MangaItem> = emptyList()
+    val recentlyAdded: List<MangaItem> = emptyList(),
+    val recent7DaysChaptersRead: Int = 0,
+    val recent7DaysPagesRead: Int = 0,
+    val offlineChaptersCount: Int = 0,
+    val offlineDownloadsBytes: Long = 0L
 ) {
     val isEmpty: Boolean
         get() = continueReading == null && recentlyRead.isEmpty() && recentlyAdded.isEmpty()
@@ -68,6 +79,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onOpenMangaDetail: (Long) -> Unit = {},
     onResumeReading: (mangaId: Long, chapterId: Long) -> Unit = { _, _ -> },
+    onOpenStatistics: (() -> Unit)? = null,
+    onOpenDownloads: (() -> Unit)? = null,
     loadState: UiLoadState<HomeDashboardData> = UiLoadState.Success(HomeDashboardData()),
     isPreviewShowcase: Boolean = false,
     onRetry: (() -> Unit)? = null
@@ -105,6 +118,17 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    if (onOpenDownloads != null) {
+                        IconButton(
+                            onClick = onOpenDownloads,
+                            modifier = Modifier.testTag("home_open_downloads_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DownloadForOffline,
+                                contentDescription = stringResource(R.string.nav_downloads)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = onOpenHistory,
                         modifier = Modifier.testTag("home_open_history_button")
@@ -161,7 +185,9 @@ fun HomeScreen(
                         onOpenLibrary = onOpenLibrary,
                         onOpenHistory = onOpenHistory,
                         onOpenMangaDetail = onOpenMangaDetail,
-                        onResumeReading = onResumeReading
+                        onResumeReading = onResumeReading,
+                        onOpenStatistics = onOpenStatistics,
+                        onOpenDownloads = onOpenDownloads
                     )
                 }
             }
@@ -175,7 +201,9 @@ private fun HomeDashboardContent(
     onOpenLibrary: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenMangaDetail: (Long) -> Unit,
-    onResumeReading: (mangaId: Long, chapterId: Long) -> Unit
+    onResumeReading: (mangaId: Long, chapterId: Long) -> Unit,
+    onOpenStatistics: (() -> Unit)?,
+    onOpenDownloads: (() -> Unit)?
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -184,6 +212,72 @@ private fun HomeDashboardContent(
     ) {
         item {
             CollectionStatsRow(stats = data.stats)
+        }
+
+        if (onOpenStatistics != null || !data.isEmpty || data.offlineChaptersCount > 0) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_activity_summary_card"),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BarChart,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Activity & Offline",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (onOpenStatistics != null) {
+                                TextButton(
+                                    onClick = onOpenStatistics,
+                                    modifier = Modifier.testTag("home_open_statistics_button")
+                                ) {
+                                    Text(text = "View Statistics")
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "7-day activity: ${data.recent7DaysChaptersRead} ch • ${data.recent7DaysPagesRead} pages • Offline: ${data.offlineChaptersCount} ch (${formatStorageBytes(data.offlineDownloadsBytes)})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (onOpenDownloads != null && data.offlineChaptersCount > 0) {
+                            OutlinedButton(
+                                onClick = onOpenDownloads,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(text = "Manage Offline Downloads")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (data.isEmpty) {

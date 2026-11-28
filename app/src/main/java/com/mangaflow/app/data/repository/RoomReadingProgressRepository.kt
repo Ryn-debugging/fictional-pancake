@@ -23,6 +23,11 @@ class RoomReadingProgressRepository(
             .map { rows -> rows.map { it.toUiModel() } }
             .flowOn(dispatchers.io)
 
+    override fun observeAllProgress(): Flow<List<ReadingProgressRecord>> =
+        progressDao.observeAllProgress()
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(dispatchers.io)
+
     override fun observeProgressForChapter(chapterId: Long): Flow<ReadingProgressRecord?> =
         progressDao.observeByChapterId(chapterId)
             .map { it?.toDomain() }

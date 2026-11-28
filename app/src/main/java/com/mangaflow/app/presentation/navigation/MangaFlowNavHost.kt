@@ -17,9 +17,13 @@ import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
 import com.mangaflow.app.domain.model.ReaderPreferences
 import com.mangaflow.app.domain.model.ReadingDirection
+import com.mangaflow.app.domain.model.ReadingStatisticsSummary
 import com.mangaflow.app.domain.model.ThemeMode
 import com.mangaflow.app.presentation.detail.MangaDetailScreen
 import com.mangaflow.app.presentation.detail.MangaDetailViewModel
+import com.mangaflow.app.presentation.downloads.DownloadsScreen
+import com.mangaflow.app.presentation.downloads.DownloadsUiState
+import com.mangaflow.app.presentation.downloads.DownloadsViewModel
 import com.mangaflow.app.presentation.history.HistoryScreen
 import com.mangaflow.app.presentation.history.HistoryViewModel
 import com.mangaflow.app.presentation.home.HomeDashboardData
@@ -33,10 +37,14 @@ import com.mangaflow.app.presentation.reader.ReaderScreen
 import com.mangaflow.app.presentation.reader.ReaderViewModel
 import com.mangaflow.app.presentation.search.SearchScreen
 import com.mangaflow.app.presentation.search.SearchViewModel
+import com.mangaflow.app.presentation.settings.SettingsActionUiState
 import com.mangaflow.app.presentation.settings.SettingsScreen
+import com.mangaflow.app.presentation.settings.SettingsViewModel
 import com.mangaflow.app.presentation.sourcemanager.SourceManagerScreen
 import com.mangaflow.app.presentation.sourcemanager.SourceManagerUiState
 import com.mangaflow.app.presentation.sourcemanager.SourceManagerViewModel
+import com.mangaflow.app.presentation.statistics.StatisticsScreen
+import com.mangaflow.app.presentation.statistics.StatisticsViewModel
 
 /**
  * Central Compose [NavHost] wiring all type-safe [MangaFlowRoute] destinations
@@ -55,7 +63,8 @@ fun MangaFlowNavHost(
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {}
 ) {
-    val hasAppContainer = LocalContext.current.applicationContext is MangaFlowApplication
+    val context = LocalContext.current
+    val hasAppContainer = context.applicationContext is MangaFlowApplication
 
     val previewHomeData = remember {
         HomeDashboardData(
@@ -98,7 +107,9 @@ fun MangaFlowNavHost(
                 },
                 onOpenHistory = appState::navigateToHistory,
                 onOpenMangaDetail = appState::navigateToMangaDetail,
-                onResumeReading = appState::navigateToReader
+                onResumeReading = appState::navigateToReader,
+                onOpenStatistics = appState::navigateToStatistics,
+                onOpenDownloads = appState::navigateToDownloads
             )
         }
 
@@ -144,6 +155,7 @@ fun MangaFlowNavHost(
                 categories = categories,
                 onCreateCategory = libraryVm?.let { vm -> vm::createCategory },
                 onDeleteCategory = libraryVm?.let { vm -> vm::deleteCategory },
+                onOpenDownloads = appState::navigateToDownloads,
                 onOpenSearch = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
                 },
@@ -240,6 +252,18 @@ fun MangaFlowNavHost(
         }
 
         composable<SettingsRoute> {
+            val settingsVm = if (hasAppContainer) {
+                viewModel<SettingsViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val actionState = if (settingsVm != null) {
+                val s by settingsVm.uiState.collectAsStateWithLifecycle()
+                s
+            } else {
+                SettingsActionUiState()
+            }
+
             SettingsScreen(
                 currentThemeMode = currentThemeMode,
                 onSelectThemeMode = onSelectThemeMode,
@@ -249,7 +273,18 @@ fun MangaFlowNavHost(
                 onSelectReaderBackground = onSelectReaderBackground,
                 isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
                 onTogglePreviewShowcase = onTogglePreviewShowcase,
-                onOpenSourceManager = appState::navigateToSourceManager
+                onOpenSourceManager = appState::navigateToSourceManager,
+                onOpenDownloads = appState::navigateToDownloads,
+                onOpenStatistics = appState::navigateToStatistics,
+                settingsActionState = actionState,
+                onExportBackupToUri = settingsVm?.let { vm -> vm::exportBackupToUri },
+                onInspectBackupUri = settingsVm?.let { vm ->
+                    { uri -> vm.inspectBackupFileForRestore(context, uri) }
+                },
+                onConfirmRestoreBackup = settingsVm?.let { vm -> vm::confirmPendingRestore },
+                onCancelRestoreBackup = settingsVm?.let { vm -> vm::cancelPendingRestore },
+                onClearThumbnailCache = settingsVm?.let { vm -> vm::clearThumbnailCache },
+                onDismissActionBanner = settingsVm?.let { vm -> vm::dismissBanner }
             )
         }
 
@@ -284,6 +319,54 @@ fun MangaFlowNavHost(
                 onDismissBanner = {
                     sourceVm?.dismissBanner()
                 }
+            )
+        }
+
+        composable<DownloadsRoute> {
+            val downloadsVm = if (hasAppContainer) {
+                viewModel<DownloadsViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val loadState = if (downloadsVm != null) {
+                val observed by downloadsVm.uiState.collectAsStateWithLifecycle()
+                observed
+            } else {
+                UiLoadState.Success(DownloadsUiState())
+            }
+
+            DownloadsScreen(
+                onNavigateBack = appState::navigateBack,
+                loadState = loadState,
+                onPauseDownload = { chapterId -> downloadsVm?.pauseDownload(chapterId) },
+                onResumeDownload = { chapterId -> downloadsVm?.resumeDownload(chapterId) },
+                onCancelDownload = { chapterId -> downloadsVm?.cancelDownload(chapterId) },
+                onRetryDownload = { chapterId -> downloadsVm?.retryDownload(chapterId) },
+                onDeleteDownload = { chapterId -> downloadsVm?.deleteDownloadedChapter(chapterId) },
+                onClearThumbnailCache = { downloadsVm?.clearThumbnailCache() },
+                onDeleteAllDownloads = { downloadsVm?.deleteAllDownloads() },
+                onDismissBanner = { downloadsVm?.dismissBanner() }
+            )
+        }
+
+        composable<StatisticsRoute> {
+            val statsVm = if (hasAppContainer) {
+                viewModel<StatisticsViewModel>(factory = AppViewModelProvider.Factory)
+            } else {
+                null
+            }
+            val loadState = if (statsVm != null) {
+                val observed by statsVm.uiState.collectAsStateWithLifecycle()
+                observed
+            } else {
+                UiLoadState.Success(ReadingStatisticsSummary())
+            }
+
+            StatisticsScreen(
+                onNavigateBack = appState::navigateBack,
+                loadState = loadState,
+                onOpenMangaDetail = appState::navigateToMangaDetail,
+                onOpenDownloads = appState::navigateToDownloads
             )
         }
 
@@ -358,6 +441,31 @@ fun MangaFlowNavHost(
                     { name, currentIds ->
                         detailVm.createAndAssignCategory(route.mangaId, name, currentIds)
                     }
+                } else {
+                    null
+                },
+                onDownloadChapter = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterId -> detailVm.downloadChapter(route.mangaId, chapterId) }
+                } else {
+                    null
+                },
+                onPauseChapterDownload = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterId -> detailVm.pauseChapterDownload(chapterId) }
+                } else {
+                    null
+                },
+                onResumeChapterDownload = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterId -> detailVm.resumeChapterDownload(chapterId) }
+                } else {
+                    null
+                },
+                onRetryChapterDownload = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterId -> detailVm.retryChapterDownload(chapterId) }
+                } else {
+                    null
+                },
+                onDeleteChapterDownload = if (detailVm != null && dbDetailState is UiLoadState.Success) {
+                    { chapterId -> detailVm.deleteChapterDownload(chapterId) }
                 } else {
                     null
                 },

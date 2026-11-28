@@ -91,6 +91,12 @@ interface ChapterDao {
         sourceChapterKey: String
     ): ChapterWithProgressRow?
 
+    @Query("SELECT * FROM chapters WHERE manga_id = :mangaId ORDER BY chapter_number ASC, id ASC")
+    suspend fun getEntitiesForManga(mangaId: Long): List<ChapterEntity>
+
+    @Query("SELECT * FROM chapters ORDER BY manga_id ASC, chapter_number ASC, id ASC")
+    suspend fun getAllEntities(): List<ChapterEntity>
+
     @Query("DELETE FROM chapters WHERE id = :chapterId")
     suspend fun deleteById(chapterId: Long)
 }

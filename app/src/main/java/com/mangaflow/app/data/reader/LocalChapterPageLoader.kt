@@ -6,26 +6,30 @@ import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.common.DispatcherProvider
 import com.mangaflow.app.core.util.FileFormatValidator
 import com.mangaflow.app.core.util.NaturalOrderComparator
+import com.mangaflow.app.data.download.DefaultOfflineDownloadManager
 import com.mangaflow.app.data.image.CbzPageFetcher
 import com.mangaflow.app.data.importer.CbzArchiveInspector
 import com.mangaflow.app.data.importer.SafDocumentScanner
 import com.mangaflow.app.domain.model.ChapterItem
 import com.mangaflow.app.domain.model.ChapterSourceFormat
+import com.mangaflow.app.domain.model.DownloadStatus
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.ReaderPageSource
+import com.mangaflow.app.domain.repository.DownloadRepository
 import com.mangaflow.app.domain.source.MangaSourceEngine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /**
  * Resolves ordered [ReaderPageSource] descriptors for locally imported chapters
- * (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) and delegates `REMOTE` chapters to [MangaSourceEngine]
- * without loading page bitmaps eagerly into RAM.
+ * (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`), checks completed offline downloads first,
+ * and delegates `REMOTE` chapters to [MangaSourceEngine] without loading page bitmaps eagerly into RAM.
  */
 class LocalChapterPageLoader(
     private val context: Context,
     private val dispatchers: DispatcherProvider,
-    private val sourceEngineProvider: (() -> MangaSourceEngine)? = null
+    private val sourceEngineProvider: (() -> MangaSourceEngine)? = null,
+    private val downloadRepository: DownloadRepository? = null
 ) {
 
     suspend fun loadPages(
@@ -33,6 +37,11 @@ class LocalChapterPageLoader(
         sourceId: String = MangaSource.LOCAL_SOURCE_ID
     ): AppResult<List<ReaderPageSource>> =
         withContext(dispatchers.io) {
+            val offlinePages = resolveCompletedOfflinePages(chapter.id)
+            if (offlinePages != null) {
+                return@withContext AppResult.Success(offlinePages)
+            }
+
             if (chapter.sourceUri.isBlank() && chapter.sourceFormat != ChapterSourceFormat.REMOTE) {
                 return@withContext AppResult.Success(emptyList())
             }
@@ -44,6 +53,19 @@ class LocalChapterPageLoader(
                 ChapterSourceFormat.REMOTE -> resolveRemotePages(chapter, sourceId)
             }
         }
+
+    suspend fun resolveCompletedOfflinePages(chapterId: Long): List<ReaderPageSource>? {
+        val downloadRepo = downloadRepository ?: return null
+        val download = downloadRepo.getDownloadForChapter(chapterId) ?: return null
+        if (download.status != DownloadStatus.COMPLETED) return null
+        val uriStr = download.destinationUri?.takeIf { it.isNotBlank() } ?: return null
+        val dir = DefaultOfflineDownloadManager.uriToFile(uriStr) ?: return null
+        val pageFiles = DefaultOfflineDownloadManager.listValidPageFiles(dir)
+        if (pageFiles.isEmpty()) return null
+        return pageFiles.map { file ->
+            ReaderPageSource.DirectUri(Uri.fromFile(file).toString())
+        }
+    }
 
     private suspend fun resolveRemotePages(
         chapter: ChapterItem,

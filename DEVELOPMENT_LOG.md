@@ -155,3 +155,30 @@ Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --con
   - `Phase7SearchAndSourceManagerUiTest` (`1 / 1` passed): Verified Robolectric Compose end-to-end flow searching remote catalog, adding to unified library, verifying persisted search history chip, navigating from `SearchScreen` to `SourceManagerScreen`, checking source availability (`AVAILABLE`), toggling source switch (`DISABLED`), and confirming added manga in `LibraryScreen`.
   - Phase 1–6 Regression Suites (`48 / 48` passed): `Phase6SourceEngineTest` (`6/6`), `LocalImportIntegrationTest` (`6/6`), `Phase5ReaderEngineTest` (`3/3`), `Phase5ReaderErrorStateTest` (`1/1`), `FileFormatAndMetadataUnitTest` (`3/3`), `Phase4EndToEndUiTest` (`1/1`), `MangaFlowDatabaseTest` (`6/6`), `DatabasePersistenceAndMigrationTest` (`2/2`), `Phase3ViewModelIntegrationTest` (`1/1`), `Phase2UiFoundationTest` (`11/11`), `MangaFlowActivityLaunchTest` (`4/4`), `MangaFlowSecondaryRoutesTest` (`1/1`), `MainViewModelTest` (`3/3`).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phase 8 — Download, Backup & Statistics (2026-11-28)
+
+### Implementation Details
+1. **Offline Chapter Downloads, Storage Management & Offline Reader (`versionCode = 8`, `versionName = "0.8.0"`):**
+   - Extended `SourceHttpTransport` (`UrlConnectionSourceHttpTransport`) with `getBytes(url, headers, timeoutMillis)` supporting `http://`, `https://`, and local `file://` URIs.
+   - Created `OfflineDownloadManager` contract and `DefaultOfflineDownloadManager` storing chapter pages under `filesDir/downloads/manga_${mangaId}/chapter_${chapterId}/page_0001.<ext>` with duplicate download prevention across `QUEUED`/`DOWNLOADING`/`COMPLETED`, Room progress updates (`QUEUED -> DOWNLOADING -> COMPLETED`/`FAILED`), page-preserving `pauseDownload`/`resumeDownload`, partial-directory `cancelDownload` cleanup, `retryDownload`, `deleteDownloadedChapter`, and `StorageUsageSummary` + `clearThumbnailCache()` / `deleteAllDownloads()`.
+   - Updated `LocalChapterPageLoader` and `ReaderViewModel` to check `DownloadRepository.getDownloadForChapter(chapterId)` before remote `MangaSourceEngine` calls so downloaded chapters open and stream locally even when offline.
+   - Added per-chapter download state/progress and action buttons (`detail_chapter_download_${chapter.id}`) in `MangaDetailScreen` / `MangaDetailViewModel`, plus `DownloadsScreen` (`DownloadsRoute`) and `DownloadsViewModel`.
+2. **Persistent Preferences & Non-Destructive Backup/Restore (`data/backup/`, `domain/backup/`):**
+   - Implemented `PersistentUserPreferencesRepository` (atomic `filesDir/user_preferences.json`) for `ThemeMode` and `ReaderPreferences` wired into `DefaultAppContainer` and `MainViewModel`, preserving `InMemoryThemePreferencesRepository` for unit tests.
+   - Implemented `BackupRestoreRepository` (`DefaultBackupRestoreRepository`) serializing `MangaFlowBackupPayload` (`schemaVersion = 1`, `appName = "MangaFlow"`), rejecting malformed JSON or incompatible `schemaVersion` before mutating Room, and merging sources, categories, manga, chapters, `(sourceId, sourceMangaKey, sourceChapterKey)` reading progress, search history, and preferences via transactional `NON_DESTRUCTIVE_MERGE`.
+   - Added Storage Management and Backup & Restore cards (SAF `CreateDocument`/`OpenDocument` + preview confirmation dialog) in `SettingsScreen` / `SettingsViewModel`.
+3. **Reading & Collection Statistics (`StatisticsModels`, `StatisticsViewModel`, `StatisticsScreen`, `HomeScreen`):**
+   - Added `StatisticsViewModel` computing real-time library totals, chapters completed, pages read, completion %, `ReadingStatus` breakdown, favorites count, source breakdown, 7-day reading activity (`recent7DaysChaptersRead`, `recent7DaysPagesRead`, daily buckets, recent history), and offline download metrics.
+   - Enhanced `HomeScreen` / `HomeViewModel` with the Activity & Offline summary card (`home_open_statistics_button`) and created `StatisticsScreen` (`StatisticsRoute`).
+
+### Build, Test & Lint Verification Results
+Executed `./gradlew assembleDebug testDebugUnitTest lintDebug --stacktrace --console=plain`:
+- **Debug APK (`:app:assembleDebug`):** `BUILD SUCCESSFUL` (`versionCode = 8`, `versionName = "0.8.0"`).
+- **Unit, Integration, Room SQLite & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **62 / 62 passed** (`0` failures, `0` errors, `0` skipped):
+  - `Phase8DownloadsBackupStatsUnitTest` (`7 / 7` passed): Verified download persistence across DB/manager re-instantiation + pause/resume without re-downloading saved pages + cancel cleanup, failed download error tracking + retry recovery, duplicate download prevention, offline `ReaderViewModel` playback when network throws `IOException`, full `NON_DESTRUCTIVE_MERGE` backup export/import across DBs, malformed/incompatible `schemaVersion = 99` rejection without Room mutation, and `StatisticsViewModel` metric calculations.
+  - `Phase8UiNavigationAndScreensTest` (`1 / 1` passed): Verified Robolectric Compose UI navigation across `HomeScreen -> StatisticsScreen`, `LibraryScreen -> MangaDetailScreen` offline chapter download (`detail_chapter_download_${chapterId}` -> `Saved offline`), and `SettingsScreen` Backup/Storage cards -> `DownloadsScreen`.
+  - Phase 1–7 Regression Suites (`54 / 54` passed).
+- **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).

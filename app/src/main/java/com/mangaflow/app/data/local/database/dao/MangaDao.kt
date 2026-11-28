@@ -184,6 +184,9 @@ interface MangaDao {
     )
     suspend fun getSummariesBySource(sourceId: String): List<MangaSummaryWithCategories>
 
+    @Query("SELECT * FROM manga ORDER BY id ASC")
+    suspend fun getAllEntities(): List<MangaEntity>
+
     @Query("UPDATE manga SET reading_status = :status, updated_at = :updatedAt WHERE id = :mangaId")
     suspend fun updateReadingStatus(mangaId: Long, status: ReadingStatus, updatedAt: Long)
 

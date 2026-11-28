@@ -3,11 +3,13 @@ package com.mangaflow.app.core.di
 import android.content.Context
 import com.mangaflow.app.core.common.DefaultDispatcherProvider
 import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.data.backup.DefaultBackupRestoreRepository
+import com.mangaflow.app.data.backup.PersistentUserPreferencesRepository
+import com.mangaflow.app.data.download.DefaultOfflineDownloadManager
 import com.mangaflow.app.data.importer.ThumbnailGenerator
 import com.mangaflow.app.data.local.database.MangaFlowDatabase
 import com.mangaflow.app.data.reader.LocalChapterPageLoader
 import com.mangaflow.app.data.repository.FileSearchHistoryRepository
-import com.mangaflow.app.data.repository.InMemoryThemePreferencesRepository
 import com.mangaflow.app.data.repository.RoomCategoryRepository
 import com.mangaflow.app.data.repository.RoomChapterRepository
 import com.mangaflow.app.data.repository.RoomDownloadRepository
@@ -19,12 +21,14 @@ import com.mangaflow.app.data.source.DefaultMangaSourceEngine
 import com.mangaflow.app.data.source.connector.LocalMangaSourceConnector
 import com.mangaflow.app.data.source.network.SourceHttpTransport
 import com.mangaflow.app.data.source.network.UrlConnectionSourceHttpTransport
+import com.mangaflow.app.domain.backup.BackupRestoreRepository
 import com.mangaflow.app.domain.repository.CategoryRepository
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.DownloadRepository
 import com.mangaflow.app.domain.repository.LocalImportRepository
 import com.mangaflow.app.domain.repository.MangaRepository
 import com.mangaflow.app.domain.repository.MangaSourceRepository
+import com.mangaflow.app.domain.repository.OfflineDownloadManager
 import com.mangaflow.app.domain.repository.ReadingProgressRepository
 import com.mangaflow.app.domain.repository.SearchHistoryRepository
 import com.mangaflow.app.domain.repository.ThemePreferencesRepository
@@ -46,6 +50,8 @@ interface AppContainer {
     val readingProgressRepository: ReadingProgressRepository
     val categoryRepository: CategoryRepository
     val downloadRepository: DownloadRepository
+    val offlineDownloadManager: OfflineDownloadManager
+    val backupRestoreRepository: BackupRestoreRepository
     val searchHistoryRepository: SearchHistoryRepository
     val localImportRepository: LocalImportRepository
     val chapterPageLoader: LocalChapterPageLoader
@@ -61,6 +67,9 @@ class DefaultAppContainer(
     dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
     httpTransportOverride: SourceHttpTransport? = null,
     searchHistoryFileOverride: File? = null,
+    preferencesFileOverride: File? = null,
+    downloadsRootOverride: File? = null,
+    thumbnailsRootOverride: File? = null,
     databaseProvider: ((Context) -> MangaFlowDatabase)? = null
 ) : AppContainer {
 
@@ -73,8 +82,13 @@ class DefaultAppContainer(
             ?: MangaFlowDatabase.buildPersistent(applicationContext)
     }
 
-    override val themePreferencesRepository: ThemePreferencesRepository =
-        InMemoryThemePreferencesRepository()
+    override val themePreferencesRepository: ThemePreferencesRepository by lazy {
+        PersistentUserPreferencesRepository(
+            storageFile = preferencesFileOverride
+                ?: File(applicationContext.filesDir, PersistentUserPreferencesRepository.DEFAULT_FILE_NAME),
+            dispatchers = dispatchers
+        )
+    }
 
     override val mangaSourceRepository: MangaSourceRepository by lazy {
         RoomMangaSourceRepository(
@@ -128,7 +142,10 @@ class DefaultAppContainer(
     }
 
     private val thumbnailGenerator: ThumbnailGenerator by lazy {
-        ThumbnailGenerator(applicationContext)
+        ThumbnailGenerator(
+            context = applicationContext,
+            thumbnailsDirOverride = thumbnailsRootOverride
+        )
     }
 
     override val localImportRepository: LocalImportRepository by lazy {
@@ -147,7 +164,8 @@ class DefaultAppContainer(
         LocalChapterPageLoader(
             context = applicationContext,
             dispatchers = dispatchers,
-            sourceEngineProvider = { sourceEngine }
+            sourceEngineProvider = { sourceEngine },
+            downloadRepository = downloadRepository
         )
     }
 
@@ -172,6 +190,30 @@ class DefaultAppContainer(
             categoryRepository = categoryRepository,
             dispatchers = dispatchers,
             builtInLocalConnector = localSourceConnector
+        )
+    }
+
+    override val offlineDownloadManager: OfflineDownloadManager by lazy {
+        DefaultOfflineDownloadManager(
+            context = applicationContext,
+            mangaRepository = mangaRepository,
+            chapterRepository = chapterRepository,
+            downloadRepository = downloadRepository,
+            sourceEngineProvider = { sourceEngine },
+            httpTransport = sourceHttpTransport,
+            dispatchers = dispatchers,
+            downloadsRootOverride = downloadsRootOverride,
+            thumbnailsRootOverride = thumbnailsRootOverride
+        )
+    }
+
+    override val backupRestoreRepository: BackupRestoreRepository by lazy {
+        DefaultBackupRestoreRepository(
+            context = applicationContext,
+            database = database,
+            searchHistoryRepository = searchHistoryRepository,
+            themePreferencesRepository = themePreferencesRepository,
+            dispatchers = dispatchers
         )
     }
 }

@@ -2,6 +2,22 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [0.8.0-phase8] — 2026-11-28
+
+### Added
+- **Offline Chapter Downloads & Storage Management (`SourceHttpTransport`, `OfflineDownloadManager`, `DefaultOfflineDownloadManager`, `DownloadsScreen`, `DownloadsViewModel`, `MangaDetailScreen`):**
+  - Added binary byte fetching (`getBytes(...)`) to `SourceHttpTransport` and `UrlConnectionSourceHttpTransport` handling `http://`, `https://`, and local `file://` URIs.
+  - Implemented `DefaultOfflineDownloadManager` storing pages under `filesDir/downloads/manga_${mangaId}/chapter_${chapterId}/page_0001.<ext>` with duplicate download prevention (`QUEUED`/`DOWNLOADING`/`COMPLETED`), Room `DownloadRepository` progress tracking, page-preserving `pauseDownload`/`resumeDownload`, partial-directory `cancelDownload` cleanup, `retryDownload`, `deleteDownloadedChapter`, `StorageUsageSummary` calculation, `clearThumbnailCache()`, and confirmed `deleteAllDownloads()`.
+  - Integrated per-chapter download state/progress and actions (`detail_chapter_download_${chapter.id}`) on `MangaDetailScreen` and created `DownloadsScreen` (`DownloadsRoute`) accessible from `SettingsScreen`, `HomeScreen`, and `LibraryScreen`.
+- **Offline-First Reader Integration (`LocalChapterPageLoader`, `ReaderViewModel`):**
+  - Checks `DownloadRepository.getDownloadForChapter(chapterId)` before hitting remote `MangaSourceEngine` calls so downloaded chapters stream local `file://` pages in `NaturalOrderComparator` order even when the network or source is unavailable.
+- **Persistent User Preferences & Non-Destructive Backup/Restore (`PersistentUserPreferencesRepository`, `BackupRestoreRepository`, `DefaultBackupRestoreRepository`, `SettingsViewModel`, `SettingsScreen`):**
+  - Replaced in-memory runtime preference defaults with atomic JSON file persistence (`user_preferences.json`) for `ThemeMode` and `ReaderPreferences` while keeping `InMemoryThemePreferencesRepository` available for unit tests.
+  - Implemented schema-validated `MangaFlowBackupPayload` (`schemaVersion = 1`, `appName = "MangaFlow"`) export/import via SAF `CreateDocument` and `OpenDocument` with preview/confirmation dialog and transactional `NON_DESTRUCTIVE_MERGE`.
+- **Reading & Collection Statistics (`StatisticsModels`, `StatisticsViewModel`, `StatisticsScreen`, `HomeScreen`):**
+  - Added real-time statistics computation (library totals, completion %, `ReadingStatus` counts, source distribution, 7-day reading activity, recent history, offline storage metrics), `HomeScreen` Activity & Offline summary card (`home_open_statistics_button`), and `StatisticsScreen` (`StatisticsRoute`).
+- **Phase 8 Test Suite (`Phase8DownloadsBackupStatsTest`):** Added 8 comprehensive unit, Room persistence, offline reader, non-destructive backup merge, schema-mismatch rejection, statistics, and Robolectric Compose UI tests (`62/62` total tests passing, `0` lint issues).
+
 ## [0.7.0-phase7] — 2026-11-28
 
 ### Added

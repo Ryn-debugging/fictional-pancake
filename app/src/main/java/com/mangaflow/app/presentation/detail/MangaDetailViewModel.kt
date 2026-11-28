@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.domain.model.Category
+import com.mangaflow.app.domain.model.DownloadItem
 import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.repository.CategoryRepository
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.MangaRepository
+import com.mangaflow.app.domain.repository.OfflineDownloadManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -16,12 +18,14 @@ import kotlinx.coroutines.launch
 
 /**
  * ViewModel providing reactive manga metadata & chapter list observation plus persistent
- * Favorite, [ReadingStatus], library membership, and category assignment mutations in Room.
+ * Favorite, [ReadingStatus], library membership, category assignment, and offline chapter
+ * download mutations.
  */
 class MangaDetailViewModel(
     private val mangaRepository: MangaRepository,
     private val chapterRepository: ChapterRepository,
-    private val categoryRepository: CategoryRepository? = null
+    private val categoryRepository: CategoryRepository? = null,
+    private val offlineDownloadManager: OfflineDownloadManager? = null
 ) : ViewModel() {
 
     fun observeDetail(mangaId: Long): Flow<UiLoadState<MangaDetailUiModel>?> {
@@ -29,20 +33,24 @@ class MangaDetailViewModel(
             .catch { emit(emptyList()) }
         val assignedCategoriesFlow = (categoryRepository?.observeCategoriesForManga(mangaId) ?: flowOf(emptyList()))
             .catch { emit(emptyList()) }
+        val downloadsFlow = (offlineDownloadManager?.observeDownloadsForManga(mangaId) ?: flowOf(emptyList()))
+            .catch { emit(emptyList()) }
 
         return combine(
             mangaRepository.observeMangaById(mangaId),
             chapterRepository.observeChaptersForManga(mangaId),
             allCategoriesFlow,
-            assignedCategoriesFlow
-        ) { manga, chapters, allCategories, assignedCategories ->
+            assignedCategoriesFlow,
+            downloadsFlow
+        ) { manga, chapters, allCategories, assignedCategories, downloads ->
             manga?.let {
                 UiLoadState.Success(
                     MangaDetailUiModel(
                         manga = it,
                         chapters = chapters,
                         availableCategories = allCategories,
-                        assignedCategoryIds = assignedCategories.map { cat -> cat.id }.toSet()
+                        assignedCategoryIds = assignedCategories.map { cat -> cat.id }.toSet(),
+                        chapterDownloads = downloads.associateBy { dl -> dl.chapterId }
                     )
                 ) as UiLoadState<MangaDetailUiModel>
             }
@@ -83,6 +91,41 @@ class MangaDetailViewModel(
         viewModelScope.launch {
             val newId = repo.createCategory(trimmed)
             repo.setCategoriesForManga(mangaId, currentCategoryIds + newId)
+        }
+    }
+
+    fun downloadChapter(mangaId: Long, chapterId: Long) {
+        val manager = offlineDownloadManager ?: return
+        viewModelScope.launch {
+            manager.enqueueChapterDownload(mangaId = mangaId, chapterId = chapterId)
+        }
+    }
+
+    fun pauseChapterDownload(chapterId: Long) {
+        val manager = offlineDownloadManager ?: return
+        viewModelScope.launch {
+            manager.pauseDownload(chapterId)
+        }
+    }
+
+    fun resumeChapterDownload(chapterId: Long) {
+        val manager = offlineDownloadManager ?: return
+        viewModelScope.launch {
+            manager.resumeDownload(chapterId)
+        }
+    }
+
+    fun retryChapterDownload(chapterId: Long) {
+        val manager = offlineDownloadManager ?: return
+        viewModelScope.launch {
+            manager.retryDownload(chapterId)
+        }
+    }
+
+    fun deleteChapterDownload(chapterId: Long) {
+        val manager = offlineDownloadManager ?: return
+        viewModelScope.launch {
+            manager.deleteDownloadedChapter(chapterId)
         }
     }
 }

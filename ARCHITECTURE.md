@@ -4,12 +4,12 @@
 
 MangaFlow enforces a clean, unidirectional **MVVM + Repository** architecture divided into four package layers under `com.mangaflow.app`:
 
-1. **`presentation/`** — Stateless Jetpack Compose screens, type-safe navigation (`MangaFlowNavHost`, `MangaFlowAppState`), and constructor-injected `ViewModel`s (`MainViewModel`, `HomeViewModel`, `LibraryViewModel`, `SearchViewModel`, `HistoryViewModel`, `MangaDetailViewModel`, `ReaderViewModel`, `SourceManagerViewModel`) exposing immutable `StateFlow` state.
-2. **`domain/`** — Pure Kotlin domain models (`MangaSource`, `MangaItem`, `ChapterItem`, `ReadingHistoryItem`, `Category`, `DownloadItem`, `ReadingProgressRecord`, `CollectionStats`, `ImportSummary`, `ReaderPageSource`, `LibrarySortOption`, `MangaSortComparator`), source domain contracts (`domain/source/`: `SourceMetadata`, `SourceMangaIdentity`, `SourceConfiguration`, `SourceAvailabilityStatus`, `SourceError`, `SourceSearchQuery`, `CatalogMangaSummary`, `CatalogMangaDetails`, `CatalogChapter`, `CatalogPage`, `CatalogSearchPage`, `MangaSourceConnector`, `MangaSourceEngine`), and repository interfaces (`MangaSourceRepository`, `MangaRepository`, `ChapterRepository`, `ReadingProgressRepository`, `CategoryRepository`, `DownloadRepository`, `SearchHistoryRepository`, `LocalImportRepository`, `ThemePreferencesRepository`). Completely free of Room, wire DTOs, or Android UI annotations.
-3. **`data/`** — Concrete offline-first Room `2.6.1` database (`MangaFlowDatabase`), 7 entities, SQL aggregate projections (`DatabaseProjections.kt`), 6 DAOs, explicit non-destructive `DatabaseMigrations`, pure Entity-to-Domain/UI mappers (`DatabaseMappers.kt`), Room-backed repository implementations, persistent `FileSearchHistoryRepository` (atomic JSON under `filesDir`), SAF local import pipeline (`SafLocalImportRepository`, `SafDocumentScanner`, `CbzArchiveInspector`, `ComicInfoMetadataParser`, `ThumbnailGenerator`), reader page streaming (`LocalChapterPageLoader`, `CbzPageFetcher`), and modular source engine (`data/source/`: `DefaultMangaSourceEngine`, `LocalMangaSourceConnector`, `AuthorizedJsonSourceConnector`, `SourceHttpTransport`, `UrlConnectionSourceHttpTransport`, `JsonCatalogDtos`, `SourceDtoMappers`).
+1. **`presentation/`** — Stateless Jetpack Compose screens, type-safe navigation (`MangaFlowNavHost`, `MangaFlowAppState`), and constructor-injected `ViewModel`s (`MainViewModel`, `HomeViewModel`, `LibraryViewModel`, `SearchViewModel`, `HistoryViewModel`, `MangaDetailViewModel`, `ReaderViewModel`, `SourceManagerViewModel`, `DownloadsViewModel`, `StatisticsViewModel`, `SettingsViewModel`) exposing immutable `StateFlow` state.
+2. **`domain/`** — Pure Kotlin domain models (`MangaSource`, `MangaItem`, `ChapterItem`, `ReadingHistoryItem`, `Category`, `DownloadItem`, `ReadingProgressRecord`, `CollectionStats`, `ImportSummary`, `ReaderPageSource`, `LibrarySortOption`, `MangaSortComparator`, `ReadingStatisticsSummary`, `SourceLibraryCount`, `DailyReadingBucket`), backup contracts (`domain/backup/`: `MangaFlowBackupPayload`, `BackupMergeStrategy`, `BackupPreview`, `BackupSummary`, `RestoreSummary`, `BackupRestoreRepository`), source domain contracts (`domain/source/`), and repository interfaces (`MangaSourceRepository`, `MangaRepository`, `ChapterRepository`, `ReadingProgressRepository`, `CategoryRepository`, `DownloadRepository`, `OfflineDownloadManager`, `SearchHistoryRepository`, `LocalImportRepository`, `ThemePreferencesRepository`). Completely free of Room, wire DTOs, or Android UI annotations.
+3. **`data/`** — Concrete offline-first Room `2.6.1` database (`MangaFlowDatabase`), 7 entities, SQL aggregate projections (`DatabaseProjections.kt`), 6 DAOs, explicit non-destructive `DatabaseMigrations`, pure Entity-to-Domain/UI mappers (`DatabaseMappers.kt`), Room-backed repository implementations, persistent `FileSearchHistoryRepository` and `PersistentUserPreferencesRepository` (atomic JSON under `filesDir`), `DefaultOfflineDownloadManager` (`data/download/`), `DefaultBackupRestoreRepository` (`data/backup/`), SAF local import pipeline (`SafLocalImportRepository`, `SafDocumentScanner`, `CbzArchiveInspector`, `ComicInfoMetadataParser`, `ThumbnailGenerator`), reader page streaming (`LocalChapterPageLoader`, `CbzPageFetcher`), and modular source engine (`data/source/`: `DefaultMangaSourceEngine`, `LocalMangaSourceConnector`, `AuthorizedJsonSourceConnector`, `SourceHttpTransport`, `UrlConnectionSourceHttpTransport`, `JsonCatalogDtos`, `SourceDtoMappers`).
 4. **`core/`** — Cross-cutting infrastructure:
    - `core/common/`: `DispatcherProvider`, `AppResult`, `UiLoadState`.
-   - `core/util/`: `NaturalOrderComparator`, `FileFormatValidator` (extension + binary magic-byte header validation).
+   - `core/util/`: `NaturalOrderComparator`, `FileFormatValidator` (extension + binary magic-byte header validation), `StorageSizeFormatter`.
    - `core/di/`: Constructor-based `AppContainer`, `DefaultAppContainer`, and `AppViewModelProvider`.
    - `core/designsystem/`: Material 3 `MangaFlowTheme` and reusable components (`MangaCoverArt`, `MangaGridCard`, `MangaListRowCard`, `ContinueReadingHeroCard`, `ReadingProgressBar`, `LoadingStateView`, `EmptyStateView`, `ErrorStateView`).
 
@@ -27,7 +27,7 @@ Exported schema JSON files are version-controlled under `app/schemas/com.mangafl
 | `reading_progress` | `ReadingProgressEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; tracks `current_page`, `total_pages`, `scroll_offset`, `is_completed`, `last_read_at`; FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
 | `categories` | `CategoryEntity` | `id` (`INTEGER` auto) | **`UNIQUE(name)`**; ordered by `sort_order`. |
 | `manga_categories` | `MangaCategoryCrossRef` | `(manga_id, category_id)` | Many-to-many junction with FKs to `manga` and `categories` `ON DELETE CASCADE`. |
-| `downloads` | `DownloadEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; foundational offline download queue (`QUEUED`, `DOWNLOADING`, `PAUSED`, `COMPLETED`, `FAILED`, `CANCELED`) with FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
+| `downloads` | `DownloadEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; offline chapter download queue (`QUEUED`, `DOWNLOADING`, `PAUSED`, `COMPLETED`, `FAILED`, `CANCELED`) with FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
 
 ### Safe Non-Destructive Upserts & Migrations
 - DAOs perform transactional lookup-then-insert/update by composite source key (`upsertBySourceKey`) rather than `OnConflictStrategy.REPLACE` so existing surrogate IDs and child `reading_progress` / `chapters` rows are never accidentally wiped by `ON DELETE CASCADE`.
@@ -46,7 +46,7 @@ Exported schema JSON files are version-controlled under `app/schemas/com.mangafl
 4. **Memory-Safe Thumbnail Generation (`ThumbnailGenerator`):**
    - Uses two-pass `BitmapFactory.Options` (`inJustDecodeBounds` + power-of-two `inSampleSize`) to write compact WebP cover thumbnails into `filesDir/thumbnails/` (excluded from cloud auto-backup).
 5. **On-Demand Reader Page Streaming (`LocalChapterPageLoader`, `CbzPageFetcher`, `DirectPageUriMapper`):**
-   - `LocalChapterPageLoader` resolves `ChapterItem` sources (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) into ordered `ReaderPageSource` descriptors (`ArchiveEntry`, `DirectUri`) and delegates `REMOTE` chapters to `MangaSourceEngine`, while `MangaFlowApplication` registers `DirectPageUriMapper` and `CbzPageFetcher.Factory` in its singleton Coil `ImageLoader` to stream individual `.cbz`/`.zip` entries and direct image URIs into `ReaderScreen`.
+   - `LocalChapterPageLoader` prioritizes completed offline downloads from `DownloadRepository`, resolves `ChapterItem` sources (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) into ordered `ReaderPageSource` descriptors (`ArchiveEntry`, `DirectUri`), and delegates non-downloaded `REMOTE` chapters to `MangaSourceEngine`, while `MangaFlowApplication` registers `DirectPageUriMapper` and `CbzPageFetcher.Factory` in its singleton Coil `ImageLoader`.
 
 ---
 
@@ -58,7 +58,7 @@ Exported schema JSON files are version-controlled under `app/schemas/com.mangafl
 - **Viewport Transforms & Controls (`ReaderScaleType`):**
   - Pinch-to-zoom (`1f..4f`), pan clamping while zoomed, double-tap zoom toggle (`1f` <-> `2.25f`) with a floating `reader_reset_zoom_button`, `Fit screen` / `Fit width` scaling (`ReaderScaleType`), and immersive fullscreen mode via `WindowCompat.getInsetsController`.
 - **Chapter Switching & Resilience:**
-  - `ReaderViewModel` resolves sorted `previousChapterId` and `nextChapterId`, coalesces `recordPageProgress(mangaId, chapterId, currentPage, totalPages, scrollOffset)`, and promotes `ReadingStatus.PLAN_TO_READ` to `ReadingStatus.READING`.
+  - `ReaderViewModel` checks completed offline downloads before remote network fetches, resolves sorted `previousChapterId` and `nextChapterId`, coalesces `recordPageProgress(mangaId, chapterId, currentPage, totalPages, scrollOffset)`, and promotes `ReadingStatus.PLAN_TO_READ` to `ReadingStatus.READING`.
   - `ReaderPageSheet` renders via Coil `SubcomposeAsyncImage` with bounded `(1080, 1600)` `Precision.INEXACT` adjacent-page preloading, per-page loading spinner, and inline error + retry button (`reader_page_error_$pageNumber`, `reader_page_retry_$pageNumber`).
 
 ---
@@ -89,7 +89,21 @@ Exported schema JSON files are version-controlled under `app/schemas/com.mangafl
 
 ---
 
-## 7. Dependency Injection & Navigation
+## 7. Offline Downloads, Backup/Restore, Preferences & Statistics (Phase 8)
 
-- `DefaultAppContainer` lazily initializes `MangaFlowDatabase`, all 6 Room repositories, `FileSearchHistoryRepository`, `ThumbnailGenerator`, `SafLocalImportRepository`, `LocalChapterPageLoader`, `SourceHttpTransport`, and `DefaultMangaSourceEngine` (pre-registered with `LocalMangaSourceConnector`) onto `DispatcherProvider.io`.
-- `AppViewModelProvider.Factory` injects repository interfaces and `sourceEngine` into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `SourceManagerRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)` (supporting `replaceCurrent = true` for clean in-reader chapter switching).
+- **Offline Chapter Download Manager (`OfflineDownloadManager`, `DefaultOfflineDownloadManager`, `DownloadsScreen`):**
+  - Extends `SourceHttpTransport` with `getBytes(...)`, persists chapter pages into `filesDir/downloads/manga_${mangaId}/chapter_${chapterId}/page_0001.<ext>`, prevents duplicate downloads across `QUEUED`/`DOWNLOADING`/`COMPLETED`, updates Room `DownloadRepository` page by page, and supports pause (preserving partial files), resume (skipping saved pages), cancel (removing partial files), retry, delete, thumbnail cache clearing, and delete-all confirmation.
+- **Offline-First Reader Resolution (`LocalChapterPageLoader`, `ReaderViewModel`):**
+  - Prioritizes completed offline downloads from `DownloadRepository` so downloaded remote chapters open and stream directly from `file://` URIs even when remote transports throw `IOException`.
+- **Persistent User Preferences & Non-Destructive Backup (`PersistentUserPreferencesRepository`, `DefaultBackupRestoreRepository`):**
+  - Atomically stores `ThemeMode` + `ReaderPreferences` in `filesDir/user_preferences.json`.
+  - Exports full `MangaFlowBackupPayload` (`schemaVersion = 1`, `appName = "MangaFlow"`), validates schema compatibility and payload integrity before touching Room, previews contents to the user via confirmation dialog in `SettingsScreen`, and restores via transactional `NON_DESTRUCTIVE_MERGE` keyed by `(sourceId, sourceMangaKey)` and `(sourceId, sourceMangaKey, sourceChapterKey)`.
+- **Reading & Collection Statistics (`StatisticsViewModel`, `StatisticsScreen`, `HomeScreen`):**
+  - Aggregates library totals, chapters completed, pages read, completion %, `ReadingStatus` counts, source distribution, offline storage footprint, and 7-day reading activity across `HomeScreen` and `StatisticsScreen`.
+
+---
+
+## 8. Dependency Injection & Navigation
+
+- `DefaultAppContainer` lazily initializes `MangaFlowDatabase`, `PersistentUserPreferencesRepository`, all 6 Room repositories, `FileSearchHistoryRepository`, `ThumbnailGenerator`, `SafLocalImportRepository`, `LocalChapterPageLoader`, `SourceHttpTransport`, `DefaultMangaSourceEngine` (pre-registered with `LocalMangaSourceConnector`), `DefaultOfflineDownloadManager`, and `DefaultBackupRestoreRepository` onto `DispatcherProvider.io`.
+- `AppViewModelProvider.Factory` injects domain contracts into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `SourceManagerRoute`, `DownloadsRoute`, `StatisticsRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)`.

@@ -23,15 +23,22 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LibraryAdd
 import androidx.compose.material.icons.outlined.LibraryAddCheck
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -69,6 +76,8 @@ import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
 import com.mangaflow.app.domain.model.Category
 import com.mangaflow.app.domain.model.ChapterItem
+import com.mangaflow.app.domain.model.DownloadItem
+import com.mangaflow.app.domain.model.DownloadStatus
 import com.mangaflow.app.domain.model.MangaItem
 import com.mangaflow.app.domain.model.ReadingStatus
 import com.mangaflow.app.domain.model.ThemeMode
@@ -81,7 +90,8 @@ data class MangaDetailUiModel(
     val manga: MangaItem,
     val chapters: List<ChapterItem>,
     val availableCategories: List<Category> = emptyList(),
-    val assignedCategoryIds: Set<Long> = emptySet()
+    val assignedCategoryIds: Set<Long> = emptySet(),
+    val chapterDownloads: Map<Long, DownloadItem> = emptyMap()
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -97,6 +107,11 @@ fun MangaDetailScreen(
     onSelectReadingStatus: ((ReadingStatus) -> Unit)? = null,
     onSaveCategories: ((Set<Long>) -> Unit)? = null,
     onCreateAndAssignCategory: ((name: String, currentIds: Set<Long>) -> Unit)? = null,
+    onDownloadChapter: ((chapterId: Long) -> Unit)? = null,
+    onPauseChapterDownload: ((chapterId: Long) -> Unit)? = null,
+    onResumeChapterDownload: ((chapterId: Long) -> Unit)? = null,
+    onRetryChapterDownload: ((chapterId: Long) -> Unit)? = null,
+    onDeleteChapterDownload: ((chapterId: Long) -> Unit)? = null,
     onRetry: (() -> Unit)? = null
 ) {
     val resolvedLoadState = loadState ?: UiLoadState.Success(defaultDetailForId(mangaId))
@@ -448,7 +463,13 @@ fun MangaDetailScreen(
                         items(detail.chapters, key = { it.id }) { chapter ->
                             ChapterRowCard(
                                 chapter = chapter,
-                                onClick = { onOpenChapter(detail.manga.id, chapter.id) }
+                                download = detail.chapterDownloads[chapter.id],
+                                onClick = { onOpenChapter(detail.manga.id, chapter.id) },
+                                onDownload = onDownloadChapter?.let { cb -> { cb(chapter.id) } },
+                                onPauseDownload = onPauseChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                onResumeDownload = onResumeChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                onRetryDownload = onRetryChapterDownload?.let { cb -> { cb(chapter.id) } },
+                                onDeleteDownload = onDeleteChapterDownload?.let { cb -> { cb(chapter.id) } }
                             )
                         }
                     }
@@ -559,11 +580,18 @@ private fun AssignCategoriesDialog(
 @Composable
 private fun ChapterRowCard(
     chapter: ChapterItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    download: DownloadItem? = null,
+    onDownload: (() -> Unit)? = null,
+    onPauseDownload: (() -> Unit)? = null,
+    onResumeDownload: (() -> Unit)? = null,
+    onRetryDownload: (() -> Unit)? = null,
+    onDeleteDownload: (() -> Unit)? = null
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("chapter_row_${chapter.id}"),
         shape = MaterialTheme.shapes.medium,
@@ -594,21 +622,130 @@ private fun ChapterRowCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val subtitle = when (download?.status) {
+                        DownloadStatus.COMPLETED -> "${chapter.releaseOrImportDate} • Saved offline"
+                        DownloadStatus.DOWNLOADING ->
+                            "Downloading ${download.downloadedPages}/${download.totalPages} pages"
+                        DownloadStatus.QUEUED -> "Queued for download"
+                        DownloadStatus.PAUSED ->
+                            "Paused (${download.downloadedPages}/${download.totalPages} pages)"
+                        DownloadStatus.FAILED ->
+                            "Download failed${download.errorMessage?.let { ": $it" }.orEmpty()}"
+                        DownloadStatus.CANCELED,
+                        null -> chapter.releaseOrImportDate
+                    }
                     Text(
-                        text = chapter.releaseOrImportDate,
+                        text = subtitle,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (download?.status == DownloadStatus.FAILED) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                if (chapter.isCompleted) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = "Completed",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (chapter.isCompleted) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = "Completed",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (onDownload != null || download != null) {
+                        when (download?.status) {
+                            DownloadStatus.QUEUED,
+                            DownloadStatus.DOWNLOADING -> {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                IconButton(
+                                    onClick = { onPauseDownload?.invoke() },
+                                    modifier = Modifier.testTag("detail_chapter_download_${chapter.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Pause,
+                                        contentDescription = "Pause download"
+                                    )
+                                }
+                            }
+
+                            DownloadStatus.PAUSED -> {
+                                IconButton(
+                                    onClick = { onResumeDownload?.invoke() ?: onDownload?.invoke() },
+                                    modifier = Modifier.testTag("detail_chapter_download_${chapter.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PlayArrow,
+                                        contentDescription = "Resume download",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            DownloadStatus.FAILED -> {
+                                IconButton(
+                                    onClick = { onRetryDownload?.invoke() ?: onDownload?.invoke() },
+                                    modifier = Modifier.testTag("detail_chapter_download_${chapter.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = "Retry download",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+
+                            DownloadStatus.COMPLETED -> {
+                                IconButton(
+                                    onClick = { onDeleteDownload?.invoke() },
+                                    modifier = Modifier.testTag("detail_chapter_download_${chapter.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DownloadDone,
+                                        contentDescription = "Remove offline download",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+
+                            DownloadStatus.CANCELED,
+                            null -> {
+                                IconButton(
+                                    onClick = { onDownload?.invoke() },
+                                    modifier = Modifier.testTag("detail_chapter_download_${chapter.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Download,
+                                        contentDescription = "Download chapter offline"
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
+            }
+
+            if (download != null &&
+                (download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.PAUSED) &&
+                download.totalPages > 0
+            ) {
+                val dlProgress = (download.downloadedPages.toFloat() / download.totalPages.toFloat()).coerceIn(0f, 1f)
+                ReadingProgressBar(
+                    progress = dlProgress,
+                    trackHeight = 4.dp,
+                    leadingLabel = "Offline ${download.downloadedPages}/${download.totalPages}",
+                    trailingLabel = "${(dlProgress * 100).toInt()}%"
+                )
             }
 
             if (chapter.totalPages > 0 && chapter.currentPage > 0 && !chapter.isCompleted) {
