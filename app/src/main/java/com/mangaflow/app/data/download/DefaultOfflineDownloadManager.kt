@@ -837,6 +837,39 @@ class DefaultOfflineDownloadManager(
                 }
             }
 
+            ChapterSourceFormat.PDF -> {
+                val pdfUri = Uri.parse(chapter.sourceUri)
+                when (
+                    val inspected = com.mangaflow.app.data.importer.PdfDocumentHelper.inspectPageCount(
+                        context = context,
+                        pdfUri = pdfUri
+                    )
+                ) {
+                    is AppResult.Error -> inspected
+                    is AppResult.Success -> AppResult.Success(
+                        (0 until inspected.data).map { pageIndex ->
+                            object : PageFetchSpec {
+                                override val sourceHint: String = "page_${pageIndex + 1}.png"
+                                override suspend fun fetchBytes(headers: Map<String, String>): ByteArray {
+                                    val bitmap = com.mangaflow.app.data.importer.PdfDocumentHelper.renderPage(
+                                        context = context,
+                                        pdfUri = pdfUri,
+                                        pageIndex = pageIndex
+                                    )
+                                    return try {
+                                        val out = java.io.ByteArrayOutputStream()
+                                        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                                        out.toByteArray()
+                                    } finally {
+                                        bitmap.recycle()
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+
             ChapterSourceFormat.IMAGE_FOLDER -> {
                 val folderUri = Uri.parse(chapter.sourceUri)
                 if (folderUri.scheme.equals("file", ignoreCase = true) &&

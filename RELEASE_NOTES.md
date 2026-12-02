@@ -1,45 +1,50 @@
-# MangaFlow v1.2.0 — Release Notes
+# MangaFlow v1.3.0 — Release Notes
 
 **Release Date:** 2026-12-02  
 **Application ID:** `com.mangaflow.app`  
-**Version:** `1.2.0` (`versionCode = 120`)  
+**Version:** `1.3.0` (`versionCode = 130`)  
 **Android Compatibility:** Android 8.0 (`minSdk = 26`) through Android 15 (`targetSdk = 35`)  
 
 ---
 
-## Highlights of MangaFlow v1.2.0
+## Highlights of MangaFlow v1.3.0
 
-### 1. Local-First Manga & Comic Import (SAF + Watched Folders)
-- Import `.cbz` and `.zip` archives, standalone or batch `.jpg`/`.jpeg`/`.png`/`.webp` images, single-chapter folders, and multi-chapter series directories using Android SAF (`OpenMultipleDocuments` & `OpenDocumentTree`).
-- Incremental **Watched Folders** scanning detects new archives automatically without duplicating existing chapters.
-- Automatic `ComicInfo.xml` metadata extraction, binary magic-byte header validation, zip-slip protection, OS junk filtering, and memory-safe WebP cover thumbnail generation.
+### 1. Native Local PDF Support (Replacing Standalone Image Picker)
+- Full `.pdf` import, WebP cover thumbnail generation (page 0), reading, multi-chapter filename grouping, folder import, and incremental **Watched Folders** syncing powered by Android's native `PdfRenderer` (`PdfDocumentHelper` + Coil `PdfPageFetcher`).
+- Follows `CbzRandomAccess` safety standards: `UrlSecurityPolicy` checks, `%PDF-` magic-byte header validation, seekable `ParcelFileDescriptor` with bounded LRU cache fallback (`cacheDir/pdf_cache/`), and mid-range RAM bounds (`<= 1440 px` wide, `<= 4096 px` tall, `<= 4.5 MP` per page).
+- Document file picker now accepts **CBZ / ZIP / PDF** (including extensionless SAF URIs via MIME/header sniffing) and guides users to *"Select Local Folder"* for image folders. Existing `IMAGE_FOLDER` and legacy `SINGLE_IMAGE` chapters remain fully readable.
+- **Downgrade Notice:** Room schema remains `v5` with no destructive migration; `ChapterSourceFormat.PDF` is stored as `"PDF"` and would fall back to `CBZ` if an APK were manually downgraded to `<= 1.2.0`.
 
-### 2. Webtoon-Ready Reader Engine & Memory Optimization
-- **Reading Modes:** Smooth Vertical Scroll (gapless webtoon option, wide `0.02f..10f` strip aspect ratio support without clipping or side gaps, aspect-ratio caching across item recycling, throttled/settled scroll-offset persistence), Horizontal Pager (`RTL`/`LTR`), Double-Page Spreads (with cover offset), pinch/double-tap zoom (with unlocked vertical webtoon scrolling), screen dimmer, and volume-key paging.
-- **GPU & RAM Safety:** Bounded decode sizes (`4096 px` max webtoon height, `2048 x 4096` cap on `ORIGINAL`), `allowHardware(false)` on Coil `ImageLoader` and reader requests, honest `UiLoadState.Loading` while resolving live chapters (no 24-page dummy flash), and direct streaming downloads to Coil `DiskCache`.
+### 2. Webtoon 1-Tap Preset, Single Page Fixes & Rock-Solid HUD Center Tap
+- Added 1-tap **`Webtoon`** preset chip in the Reader top HUD, Reader Settings sheet, and Settings (`VERTICAL_SCROLL` + `webtoonGapless = true` + `FIT_WIDTH`) without introducing duplicate `ReaderMode` enums.
+- Removed `Card` borders/rounding on seamless webtoon strips and frameless `Single Page` / `Double Page` views; added dual aspect-ratio synchronization (`onDecodedDimensions` + `LaunchedEffect(painter.state)`).
+- Fixed **`Single Page`** layout and mode switching: normal pages stay vertically centered without `verticalScroll` interference, tall strips scroll cleanly without remounting `SubcomposeAsyncImage`, and switching between `Webtoon`/`Vertical`/`Double Page` and `Single Page` preserves the current page instead of resetting to Page 1.
+- Fixed center-tap HUD toggle jumping images upward by keeping `LazyColumn`/`HorizontalPager` `contentPadding` constant regardless of HUD visibility and locking `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` on Android 9+.
 
-### 3. Unified Source Manager, LAN Support & Resilient Connectors
-- **Room v5 Multi-Source Database:** 8 tables with explicit non-destructive migrations (`MIGRATION_1_2` through `MIGRATION_4_5`), `Local Storage` built-in connector, plus **MangaDex API**, **OPDS 1.2**, **Custom JSON Mapping**, **Authorized JSON**, and **HTML Selector** presets.
-- **Form & Persistence Integrity:** Switching connector chips resets previous presets/MangaDex defaults/cookie flags cleanly, strict JSON & CSS selector syntax validation rejects invalid configs explicitly, duplicate `sourceId` checks prevent silent overwrites, and credential persistence failures never crash `SourceManagerViewModel`.
-- **Self-Hosted LAN & CDN Interoperability:** Opt-in cleartext HTTP supports RFC1918 LAN servers (`http://192.168.x.x` Komga/Kavita/LANraragi) with origin-scoped `Authorization` and WebView cookies, while related CDN subdomains receive clean origin `Referer` headers without leaking credentials.
-- **Honest Anti-Bot & Rate Limit Handling:** Eliminates HTTP 200 anti-bot false positives on pages embedding comment/login CAPTCHA widgets, classifies HTTP `429` as typed `SourceError.RateLimited` (parsing numeric and HTTP-date `Retry-After` headers), and identifies requests with `User-Agent: MangaFlow/1.2.0 (Android)` without browser UA spoofing.
+### 3. Kotatsu-Style Source Catalog Main Screen & Browse Cache Cleanup
+- Opening any enabled source (via **Source Manager** card header / *Browse* button or the **"Browse Sources"** strip in **Search**) opens `SourceCatalogScreen` directly with a cover grid of **Popular / Latest** titles, in-source search, infinite scroll pagination, quick-add `+`, and 1-tap detail caching/opening.
+- Added automatic startup garbage collection (`MangaDao.purgeStaleBrowseCache`) removing unreferenced `in_library = 0` browse cache entries older than 7 days while preserving library titles, reading progress, and downloads.
 
-### 4. Hardened Background Worker & In-App Browser
-- **`LibraryUpdateWorker`:** Skips archived/removed/disabled sources, enforces inter-request delays and per-run batch limits, circuit-breaks failing sources, updates health states, and surfaces auth/block warnings instead of silently swallowing errors.
-- **`InAppBrowserScreen`:** Runs fullscreen (bottom navigation bar hidden), disables third-party cookies (`setAcceptThirdPartyCookies(..., false)`), blocks `file://` and unsafe schemes, and restricts cookie forwarding to exact same-origin URLs when opted in.
+### 4. Base Source (`MangaDex`), Proactive Rate Limiter & Quick Setup 1-Tap
+- Fresh installs automatically register **MangaDex (Official API v5)** once via `DefaultSourceBootstrapper` (setting its seed flag strictly after persistence succeeds so user deletion is permanently respected).
+- Added per-source `SourceRateLimiter` (`250 ms` min interval / ~4 req/s on `MangaDexSourceConnector`) to prevent HTTP `429` bursts during rapid catalog browsing.
+- Simplified **Source Manager** & **Add Source** dialog with **Quick Setup 1-Tap** cards, `FlowRow` connector chips, inline setup guides, auto-slug `Source ID`, collapsible *Advanced Settings (Optional)*, bottom navigation/IME inset padding, and default HTML Selector template `"{baseUrl}/search?q={query}"` (+ `browseUrlTemplate = "{baseUrl}"`, preserving legacy saved JSON configs).
 
-### 5. Legal & Privacy Transparency
-- Added [LICENSE](LICENSE) (Apache 2.0), [PRIVACY_POLICY.md](PRIVACY_POLICY.md), and [DISCLAIMER.md](DISCLAIMER.md).
+### 5. Kotatsu-Style Navigation Transitions
+- Replaced Compose Navigation's slow 700 ms default cross-fade with directional ~180–240 ms transitions, horizontal slide push/pop for secondary screens, brief ~180 ms `KotatsuTabTransitionHost` loading on bottom-tab switches, and `contentKey = { it::class }` across screen `AnimatedContent` blocks to eliminate flicker and scroll-position resets.
 
 ---
 
-## Verified Build Artifacts (`v1.2.0`)
+## Verified Build Artifacts (`v1.3.0`)
 
-- **Debug APK (Signed for development & testing):**
-  `app/build/outputs/apk/debug/app-debug.apk` (`20,198,345` bytes / `19.3 MiB`)  
-  SHA-256: `e11877698411c81ff55047e83ac2fc8180a7dcd1175434d00ee0830e185cf584`
-- **Release APK (R8-minified & resource-shrunk, `assembleRelease`):**
-  `app/build/outputs/apk/release/app-release-unsigned.apk` (`2,515,843` bytes / `2.4 MiB`)  
-  SHA-256: `9999a0fbe5b6f41f097fb6a8e61e9ee94bfa41aef616a994879a7eb03066228f`
+- **Release Local APK (R8-minified, debug-signed for immediate local sideload testing on Android 8.0+):**
+  `app/build/outputs/apk/releaseLocal/app-releaseLocal.apk` (`2,573,187` bytes / `2.45 MiB`)  
+  SHA-256: `fdac5b04ee460980f7ee1ebbbb2498ed09f41facc71ff4eef251095fa65e748f`
+- **Release APK (R8-minified & resource-shrunk, unsigned — ready for private release keystore signing):**
+  `app/build/outputs/apk/release/app-release-unsigned.apk` (`2,564,995` bytes / `2.45 MiB`)  
+  SHA-256: `e146e28f99138b28f766d3fd7c8c38f84b5fb8e389b9e77bbd25750fb750be7a`
+- **Debug APK (Development & testing):**
+  `app/build/outputs/apk/debug/app-debug.apk` (`20,329,417` bytes / `19.4 MiB`)  
+  SHA-256: `0999fae334c45b79c3c0face1340aeb4598de9250b0a5ea83bc8180cef859895`
 
 > **Release Signing Notice:** Public releases **must** use `assembleRelease` signed with a private release keystore (`MANGAFLOW_KEYSTORE_*` or `keystore.properties`). `releaseLocal` is debug-signed exclusively for local developer testing.

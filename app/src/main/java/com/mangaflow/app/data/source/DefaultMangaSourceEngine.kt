@@ -935,14 +935,27 @@ class DefaultMangaSourceEngine(
             }
         }
 
-        val chapterFormat = if (connector.metadata.kind == SourceKind.LOCAL) {
-            ChapterSourceFormat.CBZ
+        val existingFormatsByKey = if (connector.metadata.kind == SourceKind.LOCAL) {
+            chapterRepository.observeChaptersForManga(mangaId).first()
+                .associate { it.sourceChapterKey to it.sourceFormat }
         } else {
-            ChapterSourceFormat.REMOTE
+            emptyMap()
         }
         val chapterIds = if (chapters.isNotEmpty()) {
             chapterRepository.upsertChapters(
                 chapters.map { ch ->
+                    val resolvedFormat = if (connector.metadata.kind == SourceKind.LOCAL) {
+                        existingFormatsByKey[ch.sourceChapterKey] ?: when {
+                            ch.sourceChapterKey.startsWith("pdf:") ||
+                                ch.sourceChapterKey.startsWith("folder-pdf:") -> ChapterSourceFormat.PDF
+                            ch.sourceChapterKey.startsWith("folder-root:") ||
+                                ch.sourceChapterKey.startsWith("subfolder:") -> ChapterSourceFormat.IMAGE_FOLDER
+                            ch.sourceChapterKey.startsWith("img:") -> ChapterSourceFormat.SINGLE_IMAGE
+                            else -> ChapterSourceFormat.CBZ
+                        }
+                    } else {
+                        ChapterSourceFormat.REMOTE
+                    }
                     ChapterUpsertRequest(
                         mangaId = mangaId,
                         sourceChapterKey = ch.sourceChapterKey,
@@ -951,7 +964,7 @@ class DefaultMangaSourceEngine(
                         sourceUri = ch.contentUrl.ifBlank {
                             "${normalizedSourceId}://chapter/${ch.sourceChapterKey}"
                         },
-                        sourceFormat = chapterFormat,
+                        sourceFormat = resolvedFormat,
                         pageCount = ch.pageCount,
                         dateAdded = ch.publishedAt.takeIf { it > 0L } ?: now
                     )

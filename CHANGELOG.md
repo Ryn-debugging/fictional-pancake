@@ -2,6 +2,31 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.3.0] — 2026-12-02
+
+### Added & Changed
+- **Release Version Bump (`app/build.gradle.kts`):** Updated `versionCode` to `130` and `versionName` to `"1.3.0"` (`User-Agent: MangaFlow/1.3.0 (Android)`).
+- **Native Local PDF Pipeline (`PdfDocumentHelper`, `PdfPageFetcher`, `SafLocalImportRepository`, `ThumbnailGenerator`, `LocalChapterPageLoader`):**
+  - Added `SupportedLocalFileType.PDF`, `ChapterSourceFormat.PDF`, `ReaderPageSource.PdfPage`, `%PDF-` binary sniffing, seekable FD + bounded LRU cache fallback (`cacheDir/pdf_cache/`), mid-range memory limits (`<= 1440 px`, `<= 4096 px`, `<= 4.5 MP`), page-0 WebP covers, folder/watched-folder `.pdf` sync, and MIME/magic-header fallback for extensionless SAF documents.
+  - Updated document picker (`importDocuments` & UI copy) to accept **CBZ / ZIP / PDF** while directing standalone images to folder import (preserving `IMAGE_FOLDER` and legacy `SINGLE_IMAGE` playback).
+- **Kotatsu-Style Source Catalog (`SourceCatalogScreen`, `SourceCatalogViewModel`, `SourceCatalogRoute`):**
+  - Added per-source main catalog screen with Popular/Latest cover grid, in-source search, infinite scroll, quick-add `+`, 1-tap detail caching, browser fallback on auth/block, and entry points from `SourceManagerScreen` and `SearchScreen` ("Browse Sources" strip).
+  - Added `MangaDao.purgeStaleBrowseCache` startup cleanup for unreferenced `in_library = 0` entries older than 7 days.
+- **Base Source Bootstrap, Rate Limiter & Quick Setup (`DefaultSourceBootstrapper`, `SourceRateLimiter`, `SourceManagerScreen`):**
+  - Pre-seeded **MangaDex (Official API v5)** once on first install (persisting seed flag strictly after success); added `SourceRateLimiter` (`250 ms` min interval) and `SourceBrowseSort` (`POPULAR`/`LATEST`).
+  - Added Quick Setup 1-Tap strip, `FlowRow` connector chips, inline setup guide, auto-slug `Source ID`, collapsible *Advanced Settings (Optional)*, bottom navigation/IME insets, and updated default `HtmlSelectorConfig.searchUrlTemplate` to `"{baseUrl}/search?q={query}"` + `browseUrlTemplate = "{baseUrl}"`.
+- **Kotatsu-Style Transitions (`NavigationTransitions`, `KotatsuTabTransitionHost`):**
+  - Replaced 700 ms default cross-fade with directional 180–240 ms transitions, brief ~180 ms tab switch loading, and `contentKey = { it::class }` across screen `AnimatedContent` blocks to prevent flicker and scroll resets.
+- **Webtoon 1-Tap Preset (`ReaderScreen`, `SettingsScreen`):**
+  - Added 1-tap **`Webtoon`** preset chip (`VERTICAL_SCROLL + webtoonGapless = true + FIT_WIDTH`) without adding duplicate `ReaderMode` enums.
+
+### Fixed
+- **Reader `Single Page`, Webtoon Anti-Crop & Center-Tap HUD Stability (`ReaderScreen`):**
+  - Removed `isHudVisible` dependency from `LazyColumn` and `HorizontalPager` `contentPadding` and stabilized Android P+ `layoutInDisplayCutoutMode` (`SHORT_EDGES`) so center-tapping to toggle the HUD never jumps images vertically.
+  - Made `Single Page` and `Double Page` real-image views frameless (no `Card` clipping), centered normal pages in `FIT_WIDTH` via `BoxWithConstraints` without remounting `SubcomposeAsyncImage`, forwarded `pageAspectRatios` to `HorizontalPager`, and fixed the `LaunchedEffect` race that reset `currentPage` to Page 1 when switching from `Webtoon`/`Vertical`/`Double Page` to `Single Page`.
+- **Local PDF Metadata & Refresh Integrity (`ComicInfoMetadataParser`, `DefaultMangaSourceEngine`):**
+  - Stripped `.pdf` extensions cleanly in `ComicInfoMetadataParser.inferFromDisplayName` and preserved `ChapterSourceFormat` (`PDF`, `IMAGE_FOLDER`, `SINGLE_IMAGE`, `CBZ`) when refreshing `SourceKind.LOCAL` manga.
+
 ## [1.2.0] — 2026-12-02
 
 ### Added & Changed

@@ -3,6 +3,7 @@ package com.mangaflow.app.presentation.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,10 +65,25 @@ fun MangaFlowNavHost(
     onSelectReaderBackground: (ReaderBackground) -> Unit = {},
     onUpdateReaderPreferences: (ReaderPreferences) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
-    onTogglePreviewShowcase: (Boolean) -> Unit = {}
+    onTogglePreviewShowcase: (Boolean) -> Unit = {},
+    tabTransitionDelayMillis: Long = NavigationTransitions.DEFAULT_TAB_SETTLE_DELAY_MS
 ) {
     val context = LocalContext.current
     val hasAppContainer = context.applicationContext is MangaFlowApplication
+
+    // Skip brief loading delay only on initial cold-start render of Home; enable on every tab switch.
+    val lastTopLevelRef = remember { arrayOf<TopLevelDestination?>(null) }
+    var hasSwitchedTab by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val activeTopLevel = appState.currentTopLevelDestination
+    androidx.compose.runtime.LaunchedEffect(activeTopLevel) {
+        if (activeTopLevel != null) {
+            val prev = lastTopLevelRef[0]
+            if (prev != null && prev != activeTopLevel) {
+                hasSwitchedTab = true
+            }
+            lastTopLevelRef[0] = activeTopLevel
+        }
+    }
 
     val previewHomeData = remember {
         HomeDashboardData(
@@ -83,162 +99,144 @@ fun MangaFlowNavHost(
     NavHost(
         navController = appState.navController,
         startDestination = HomeRoute,
+        enterTransition = { NavigationTransitions.enterTransition(this) },
+        exitTransition = { NavigationTransitions.exitTransition(this) },
+        popEnterTransition = { NavigationTransitions.popEnterTransition(this) },
+        popExitTransition = { NavigationTransitions.popExitTransition(this) },
         modifier = modifier
     ) {
-        composable<HomeRoute> {
-            val dbLoadState = if (hasAppContainer) {
-                val vm: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory)
-                val state by vm.uiState.collectAsStateWithLifecycle()
-                state
-            } else {
-                UiLoadState.Success(HomeDashboardData())
-            }
-
-            val effectiveState = if (isPreviewShowcaseEnabled &&
-                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty == true
+        composable<HomeRoute> { backStackEntry ->
+            KotatsuTabTransitionHost(
+                tabKey = "home_${backStackEntry.id}",
+                enableBriefLoading = hasSwitchedTab,
+                delayMillis = tabTransitionDelayMillis
             ) {
-                UiLoadState.Success(previewHomeData)
-            } else {
-                dbLoadState
-            }
+                val dbLoadState = if (hasAppContainer) {
+                    val vm: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                    val state by vm.uiState.collectAsStateWithLifecycle()
+                    state
+                } else {
+                    UiLoadState.Success(HomeDashboardData())
+                }
 
-            HomeScreen(
-                loadState = effectiveState,
-                isPreviewShowcase = isPreviewShowcaseEnabled,
-                onOpenLibrary = {
-                    appState.navigateToTopLevelDestination(TopLevelDestination.LIBRARY)
-                },
-                onOpenHistory = appState::navigateToHistory,
-                onOpenMangaDetail = appState::navigateToMangaDetail,
-                onResumeReading = appState::navigateToReader,
-                onOpenStatistics = appState::navigateToStatistics,
-                onOpenDownloads = appState::navigateToDownloads
-            )
+                val effectiveState = if (isPreviewShowcaseEnabled &&
+                    (dbLoadState as? UiLoadState.Success)?.data?.isEmpty == true
+                ) {
+                    UiLoadState.Success(previewHomeData)
+                } else {
+                    dbLoadState
+                }
+
+                HomeScreen(
+                    loadState = effectiveState,
+                    isPreviewShowcase = isPreviewShowcaseEnabled,
+                    onOpenLibrary = {
+                        appState.navigateToTopLevelDestination(TopLevelDestination.LIBRARY)
+                    },
+                    onOpenHistory = appState::navigateToHistory,
+                    onOpenMangaDetail = appState::navigateToMangaDetail,
+                    onResumeReading = appState::navigateToReader,
+                    onOpenStatistics = appState::navigateToStatistics,
+                    onOpenDownloads = appState::navigateToDownloads
+                )
+            }
         }
 
-        composable<LibraryRoute> {
-            val libraryVm = if (hasAppContainer) {
-                viewModel<LibraryViewModel>(factory = AppViewModelProvider.Factory)
-            } else {
-                null
-            }
-            val dbLoadState = if (libraryVm != null) {
-                val state by libraryVm.libraryState.collectAsStateWithLifecycle()
-                state
-            } else {
-                UiLoadState.Success(emptyList())
-            }
-            val categories = if (libraryVm != null) {
-                val cats by libraryVm.categories.collectAsStateWithLifecycle()
-                cats
-            } else {
-                emptyList()
-            }
-            val importStatus = if (libraryVm != null) {
-                val status by libraryVm.importStatus.collectAsStateWithLifecycle()
-                status
-            } else {
-                ImportUiStatus.Idle
-            }
-            val libraryPrefs = if (libraryVm != null) {
-                val prefs by libraryVm.libraryPreferences.collectAsStateWithLifecycle()
-                prefs
-            } else {
-                null
-            }
-            val actionStatus = if (libraryVm != null) {
-                val act by libraryVm.actionStatus.collectAsStateWithLifecycle()
-                act
-            } else {
-                LibraryActionStatus.Idle
-            }
-
-            val effectiveState = if (isPreviewShowcaseEnabled &&
-                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
+        composable<LibraryRoute> { backStackEntry ->
+            KotatsuTabTransitionHost(
+                tabKey = "library_${backStackEntry.id}",
+                enableBriefLoading = true,
+                delayMillis = tabTransitionDelayMillis
             ) {
-                UiLoadState.Success(MangaFlowPreviewData.sampleMangaList)
-            } else {
-                dbLoadState
-            }
+                val libraryVm = if (hasAppContainer) {
+                    viewModel<LibraryViewModel>(factory = AppViewModelProvider.Factory)
+                } else {
+                    null
+                }
+                val dbLoadState = if (libraryVm != null) {
+                    val state by libraryVm.libraryState.collectAsStateWithLifecycle()
+                    state
+                } else {
+                    UiLoadState.Success(emptyList())
+                }
+                val categories = if (libraryVm != null) {
+                    val cats by libraryVm.categories.collectAsStateWithLifecycle()
+                    cats
+                } else {
+                    emptyList()
+                }
+                val importStatus = if (libraryVm != null) {
+                    val status by libraryVm.importStatus.collectAsStateWithLifecycle()
+                    status
+                } else {
+                    ImportUiStatus.Idle
+                }
+                val libraryPrefs = if (libraryVm != null) {
+                    val prefs by libraryVm.libraryPreferences.collectAsStateWithLifecycle()
+                    prefs
+                } else {
+                    null
+                }
+                val actionStatus = if (libraryVm != null) {
+                    val act by libraryVm.actionStatus.collectAsStateWithLifecycle()
+                    act
+                } else {
+                    LibraryActionStatus.Idle
+                }
 
-            LibraryScreen(
-                loadState = effectiveState,
-                libraryPreferences = libraryPrefs,
-                onSelectLayoutMode = libraryVm?.let { vm -> vm::setLayoutMode },
-                onSelectSortOption = libraryVm?.let { vm -> vm::setSortOption },
-                importStatus = importStatus,
-                onImportDocuments = libraryVm?.let { vm -> vm::importDocuments },
-                onImportFolderTree = libraryVm?.let { vm -> vm::importFolderTree },
-                onDismissImportStatus = libraryVm?.let { vm -> vm::dismissImportStatus } ?: {},
-                actionStatus = actionStatus,
-                onDismissActionStatus = libraryVm?.let { vm -> vm::dismissActionStatus } ?: {},
-                onRefreshUpdates = libraryVm?.let { vm -> vm::refreshLibraryUpdates },
-                categories = categories,
-                onCreateCategory = libraryVm?.let { vm -> vm::createCategory },
-                onDeleteCategory = libraryVm?.let { vm -> vm::deleteCategory },
-                onBatchSetReadingStatus = libraryVm?.let { vm -> vm::batchSetReadingStatus },
-                onBatchSetFavorite = libraryVm?.let { vm -> vm::batchSetFavorite },
-                onBatchAssignCategories = libraryVm?.let { vm -> vm::batchAssignCategories },
-                onCreateCategoryAndBatchAdd = libraryVm?.let { vm -> vm::createCategoryAndBatchAdd },
-                onBatchRemoveFromLibrary = libraryVm?.let { vm -> vm::batchRemoveFromLibrary },
-                onBatchDeletePermanently = libraryVm?.let { vm -> vm::batchDeletePermanently },
-                onOpenDownloads = appState::navigateToDownloads,
-                onWatchFolderTree = libraryVm?.let { vm -> vm::watchFolderTree },
-                onOpenSearch = {
-                    appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
-                },
-                onOpenMangaDetail = appState::navigateToMangaDetail
-            )
-        }
+                val effectiveState = if (isPreviewShowcaseEnabled &&
+                    (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
+                ) {
+                    UiLoadState.Success(MangaFlowPreviewData.sampleMangaList)
+                } else {
+                    dbLoadState
+                }
 
-        composable<SearchRoute> {
-            val searchVm = if (hasAppContainer) {
-                viewModel<SearchViewModel>(factory = AppViewModelProvider.Factory)
-            } else {
-                null
-            }
-
-            if (searchVm != null && !isPreviewShowcaseEnabled) {
-                val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
-                SearchScreen(
-                    searchUiState = searchUiState,
-                    onQueryChange = searchVm::onQueryChanged,
-                    onSubmitSearch = { searchVm.submitSearch() },
-                    onSelectRecentQuery = searchVm::selectRecentQuery,
-                    onRemoveHistoryQuery = searchVm::removeHistoryQuery,
-                    onClearHistory = searchVm::clearSearchHistory,
-                    onSelectSuggestion = searchVm::selectSuggestion,
-                    onSelectSourceFilter = searchVm::selectSourceFilter,
-                    onSelectCategoryFilter = searchVm::selectCategoryFilter,
-                    onSelectStatusFilter = searchVm::selectStatusFilter,
-                    onToggleFavoritesFilter = searchVm::toggleFavoritesFilter,
-                    onClearStatusAndFavorites = searchVm::clearStatusAndFavorites,
-                    onSelectSortOption = searchVm::selectSortOption,
-                    onResetAllFilters = searchVm::resetAllFilters,
-                    onAddRemoteToLibrary = { sId, sKey ->
-                        searchVm.addRemoteMangaToLibrary(sId, sKey)
+                LibraryScreen(
+                    loadState = effectiveState,
+                    libraryPreferences = libraryPrefs,
+                    onSelectLayoutMode = libraryVm?.let { vm -> vm::setLayoutMode },
+                    onSelectSortOption = libraryVm?.let { vm -> vm::setSortOption },
+                    importStatus = importStatus,
+                    onImportDocuments = libraryVm?.let { vm -> vm::importDocuments },
+                    onImportFolderTree = libraryVm?.let { vm -> vm::importFolderTree },
+                    onDismissImportStatus = libraryVm?.let { vm -> vm::dismissImportStatus } ?: {},
+                    actionStatus = actionStatus,
+                    onDismissActionStatus = libraryVm?.let { vm -> vm::dismissActionStatus } ?: {},
+                    onRefreshUpdates = libraryVm?.let { vm -> vm::refreshLibraryUpdates },
+                    categories = categories,
+                    onCreateCategory = libraryVm?.let { vm -> vm::createCategory },
+                    onDeleteCategory = libraryVm?.let { vm -> vm::deleteCategory },
+                    onBatchSetReadingStatus = libraryVm?.let { vm -> vm::batchSetReadingStatus },
+                    onBatchSetFavorite = libraryVm?.let { vm -> vm::batchSetFavorite },
+                    onBatchAssignCategories = libraryVm?.let { vm -> vm::batchAssignCategories },
+                    onCreateCategoryAndBatchAdd = libraryVm?.let { vm -> vm::createCategoryAndBatchAdd },
+                    onBatchRemoveFromLibrary = libraryVm?.let { vm -> vm::batchRemoveFromLibrary },
+                    onBatchDeletePermanently = libraryVm?.let { vm -> vm::batchDeletePermanently },
+                    onOpenDownloads = appState::navigateToDownloads,
+                    onWatchFolderTree = libraryVm?.let { vm -> vm::watchFolderTree },
+                    onOpenSearch = {
+                        appState.navigateToTopLevelDestination(TopLevelDestination.SEARCH)
                     },
-                    onOpenRemoteMangaDetail = { sId, sKey ->
-                        searchVm.openRemoteMangaDetail(sId, sKey) { mangaId ->
-                            appState.navigateToMangaDetail(mangaId)
-                        }
-                    },
-                    onOpenSourceManager = appState::navigateToSourceManager,
-                    onOpenInAppBrowser = appState::navigateToInAppBrowser,
-                    onDismissActionMessage = searchVm::dismissActionMessage,
                     onOpenMangaDetail = appState::navigateToMangaDetail
                 )
-            } else if (searchVm != null) {
-                val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
-                val isEmptyDb = (searchUiState as? UiLoadState.Success)?.data?.totalLibraryCount == 0
-                if (isEmptyDb) {
-                    SearchScreen(
-                        loadState = UiLoadState.Success(MangaFlowPreviewData.sampleMangaList),
-                        onOpenSourceManager = appState::navigateToSourceManager,
-                        onOpenInAppBrowser = appState::navigateToInAppBrowser,
-                        onOpenMangaDetail = appState::navigateToMangaDetail
-                    )
+            }
+        }
+
+        composable<SearchRoute> { backStackEntry ->
+            KotatsuTabTransitionHost(
+                tabKey = "search_${backStackEntry.id}",
+                enableBriefLoading = true,
+                delayMillis = tabTransitionDelayMillis
+            ) {
+                val searchVm = if (hasAppContainer) {
+                    viewModel<SearchViewModel>(factory = AppViewModelProvider.Factory)
                 } else {
+                    null
+                }
+
+                if (searchVm != null && !isPreviewShowcaseEnabled) {
+                    val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
                     SearchScreen(
                         searchUiState = searchUiState,
                         onQueryChange = searchVm::onQueryChanged,
@@ -263,69 +261,119 @@ fun MangaFlowNavHost(
                             }
                         },
                         onOpenSourceManager = appState::navigateToSourceManager,
+                        onBrowseSource = appState::navigateToSourceCatalog,
                         onOpenInAppBrowser = appState::navigateToInAppBrowser,
                         onDismissActionMessage = searchVm::dismissActionMessage,
                         onOpenMangaDetail = appState::navigateToMangaDetail
                     )
-                }
-            } else {
-                val previewCatalog = if (isPreviewShowcaseEnabled) {
-                    MangaFlowPreviewData.sampleMangaList
+                } else if (searchVm != null) {
+                    val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
+                    val isEmptyDb = (searchUiState as? UiLoadState.Success)?.data?.totalLibraryCount == 0
+                    if (isEmptyDb) {
+                        SearchScreen(
+                            loadState = UiLoadState.Success(MangaFlowPreviewData.sampleMangaList),
+                            onOpenSourceManager = appState::navigateToSourceManager,
+                            onBrowseSource = appState::navigateToSourceCatalog,
+                            onOpenInAppBrowser = appState::navigateToInAppBrowser,
+                            onOpenMangaDetail = appState::navigateToMangaDetail
+                        )
+                    } else {
+                        SearchScreen(
+                            searchUiState = searchUiState,
+                            onQueryChange = searchVm::onQueryChanged,
+                            onSubmitSearch = { searchVm.submitSearch() },
+                            onSelectRecentQuery = searchVm::selectRecentQuery,
+                            onRemoveHistoryQuery = searchVm::removeHistoryQuery,
+                            onClearHistory = searchVm::clearSearchHistory,
+                            onSelectSuggestion = searchVm::selectSuggestion,
+                            onSelectSourceFilter = searchVm::selectSourceFilter,
+                            onSelectCategoryFilter = searchVm::selectCategoryFilter,
+                            onSelectStatusFilter = searchVm::selectStatusFilter,
+                            onToggleFavoritesFilter = searchVm::toggleFavoritesFilter,
+                            onClearStatusAndFavorites = searchVm::clearStatusAndFavorites,
+                            onSelectSortOption = searchVm::selectSortOption,
+                            onResetAllFilters = searchVm::resetAllFilters,
+                            onAddRemoteToLibrary = { sId, sKey ->
+                                searchVm.addRemoteMangaToLibrary(sId, sKey)
+                            },
+                            onOpenRemoteMangaDetail = { sId, sKey ->
+                                searchVm.openRemoteMangaDetail(sId, sKey) { mangaId ->
+                                    appState.navigateToMangaDetail(mangaId)
+                                }
+                            },
+                            onOpenSourceManager = appState::navigateToSourceManager,
+                            onBrowseSource = appState::navigateToSourceCatalog,
+                            onOpenInAppBrowser = appState::navigateToInAppBrowser,
+                            onDismissActionMessage = searchVm::dismissActionMessage,
+                            onOpenMangaDetail = appState::navigateToMangaDetail
+                        )
+                    }
                 } else {
-                    emptyList()
+                    val previewCatalog = if (isPreviewShowcaseEnabled) {
+                        MangaFlowPreviewData.sampleMangaList
+                    } else {
+                        emptyList()
+                    }
+                    SearchScreen(
+                        loadState = UiLoadState.Success(previewCatalog),
+                        onOpenSourceManager = appState::navigateToSourceManager,
+                        onBrowseSource = appState::navigateToSourceCatalog,
+                        onOpenInAppBrowser = appState::navigateToInAppBrowser,
+                        onOpenMangaDetail = appState::navigateToMangaDetail
+                    )
                 }
-                SearchScreen(
-                    loadState = UiLoadState.Success(previewCatalog),
-                    onOpenSourceManager = appState::navigateToSourceManager,
-                    onOpenInAppBrowser = appState::navigateToInAppBrowser,
-                    onOpenMangaDetail = appState::navigateToMangaDetail
-                )
             }
         }
 
-        composable<SettingsRoute> {
-            val settingsVm = if (hasAppContainer) {
-                viewModel<SettingsViewModel>(factory = AppViewModelProvider.Factory)
-            } else {
-                null
-            }
-            val actionState = if (settingsVm != null) {
-                val s by settingsVm.uiState.collectAsStateWithLifecycle()
-                s
-            } else {
-                SettingsActionUiState()
-            }
+        composable<SettingsRoute> { backStackEntry ->
+            KotatsuTabTransitionHost(
+                tabKey = "settings_${backStackEntry.id}",
+                enableBriefLoading = true,
+                delayMillis = tabTransitionDelayMillis
+            ) {
+                val settingsVm = if (hasAppContainer) {
+                    viewModel<SettingsViewModel>(factory = AppViewModelProvider.Factory)
+                } else {
+                    null
+                }
+                val actionState = if (settingsVm != null) {
+                    val s by settingsVm.uiState.collectAsStateWithLifecycle()
+                    s
+                } else {
+                    SettingsActionUiState()
+                }
 
-            SettingsScreen(
-                currentThemeMode = currentThemeMode,
-                onSelectThemeMode = onSelectThemeMode,
-                readerPreferences = readerPreferences,
-                onSelectReaderMode = onSelectReaderMode,
-                onSelectReadingDirection = onSelectReadingDirection,
-                onSelectReaderBackground = onSelectReaderBackground,
-                onUpdateReaderPreferences = onUpdateReaderPreferences,
-                isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
-                onTogglePreviewShowcase = onTogglePreviewShowcase,
-                onOpenSourceManager = appState::navigateToSourceManager,
-                onOpenDownloads = appState::navigateToDownloads,
-                onOpenStatistics = appState::navigateToStatistics,
-                settingsActionState = actionState,
-                onExportBackupToUri = settingsVm?.let { vm -> vm::exportBackupToUri },
-                onInspectBackupUri = settingsVm?.let { vm ->
-                    { uri -> vm.inspectBackupFileForRestore(context, uri) }
-                },
-                onConfirmRestoreBackup = settingsVm?.let { vm -> vm::confirmPendingRestore },
-                onCancelRestoreBackup = settingsVm?.let { vm -> vm::cancelPendingRestore },
-                onClearThumbnailCache = settingsVm?.let { vm -> vm::clearThumbnailCache },
-                onClearImageCache = settingsVm?.let { vm -> vm::clearImageCache },
-                onDismissActionBanner = settingsVm?.let { vm -> vm::dismissBanner },
-                onSetUpdateSchedule = settingsVm?.let { vm -> vm::setUpdateSchedule },
-                onCheckUpdatesNow = settingsVm?.let { vm -> vm::checkUpdatesNow },
-                onAddWatchedFolder = settingsVm?.let { vm -> vm::addWatchedFolder },
-                onToggleWatchedFolder = settingsVm?.let { vm -> vm::setWatchedFolderEnabled },
-                onSyncWatchedFolder = settingsVm?.let { vm -> vm::syncWatchedFolder },
-                onRemoveWatchedFolder = settingsVm?.let { vm -> vm::removeWatchedFolder }
-            )
+                SettingsScreen(
+                    currentThemeMode = currentThemeMode,
+                    onSelectThemeMode = onSelectThemeMode,
+                    readerPreferences = readerPreferences,
+                    onSelectReaderMode = onSelectReaderMode,
+                    onSelectReadingDirection = onSelectReadingDirection,
+                    onSelectReaderBackground = onSelectReaderBackground,
+                    onUpdateReaderPreferences = onUpdateReaderPreferences,
+                    isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
+                    onTogglePreviewShowcase = onTogglePreviewShowcase,
+                    onOpenSourceManager = appState::navigateToSourceManager,
+                    onOpenDownloads = appState::navigateToDownloads,
+                    onOpenStatistics = appState::navigateToStatistics,
+                    settingsActionState = actionState,
+                    onExportBackupToUri = settingsVm?.let { vm -> vm::exportBackupToUri },
+                    onInspectBackupUri = settingsVm?.let { vm ->
+                        { uri -> vm.inspectBackupFileForRestore(context, uri) }
+                    },
+                    onConfirmRestoreBackup = settingsVm?.let { vm -> vm::confirmPendingRestore },
+                    onCancelRestoreBackup = settingsVm?.let { vm -> vm::cancelPendingRestore },
+                    onClearThumbnailCache = settingsVm?.let { vm -> vm::clearThumbnailCache },
+                    onClearImageCache = settingsVm?.let { vm -> vm::clearImageCache },
+                    onDismissActionBanner = settingsVm?.let { vm -> vm::dismissBanner },
+                    onSetUpdateSchedule = settingsVm?.let { vm -> vm::setUpdateSchedule },
+                    onCheckUpdatesNow = settingsVm?.let { vm -> vm::checkUpdatesNow },
+                    onAddWatchedFolder = settingsVm?.let { vm -> vm::addWatchedFolder },
+                    onToggleWatchedFolder = settingsVm?.let { vm -> vm::setWatchedFolderEnabled },
+                    onSyncWatchedFolder = settingsVm?.let { vm -> vm::syncWatchedFolder },
+                    onRemoveWatchedFolder = settingsVm?.let { vm -> vm::removeWatchedFolder }
+                )
+            }
         }
 
         composable<SourceManagerRoute> {
@@ -380,7 +428,56 @@ fun MangaFlowNavHost(
                 onOpenInAppBrowser = appState::navigateToInAppBrowser,
                 onClearSourceCookies = { id, url ->
                     sourceVm?.clearSourceCookies(id, url)
+                },
+                onBrowseSource = appState::navigateToSourceCatalog,
+                onOpenLibrary = {
+                    appState.navigateToTopLevelDestination(TopLevelDestination.LIBRARY)
                 }
+            )
+        }
+
+        composable<SourceCatalogRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<SourceCatalogRoute>()
+            val catalogVm = if (hasAppContainer) {
+                viewModel<com.mangaflow.app.presentation.sourcecatalog.SourceCatalogViewModel>(
+                    factory = AppViewModelProvider.Factory
+                )
+            } else {
+                null
+            }
+            androidx.compose.runtime.LaunchedEffect(route.sourceId, catalogVm) {
+                catalogVm?.initialize(route.sourceId)
+            }
+            val uiState = if (catalogVm != null) {
+                val state by catalogVm.uiState.collectAsStateWithLifecycle()
+                state
+            } else {
+                com.mangaflow.app.presentation.sourcecatalog.SourceCatalogUiState(
+                    sourceId = route.sourceId,
+                    sourceName = route.sourceId,
+                    isLoadingInitial = false
+                )
+            }
+
+            com.mangaflow.app.presentation.sourcecatalog.SourceCatalogScreen(
+                uiState = uiState,
+                onNavigateBack = appState::navigateBack,
+                onSelectSort = { sort -> catalogVm?.selectSort(sort) },
+                onQueryChange = { q -> catalogVm?.updateQuery(q) },
+                onSubmitSearch = { catalogVm?.submitSearch() },
+                onClearSearch = { catalogVm?.clearSearch() },
+                onRefresh = { catalogVm?.refresh() },
+                onLoadNextPage = { catalogVm?.loadNextPage() },
+                onOpenManga = { summary ->
+                    catalogVm?.openManga(summary) { mangaId ->
+                        appState.navigateToMangaDetail(mangaId)
+                    }
+                },
+                onQuickAddToLibrary = { summary ->
+                    catalogVm?.quickAddToLibrary(summary)
+                },
+                onDismissNotice = { catalogVm?.dismissNotice() },
+                onOpenInAppBrowser = appState::navigateToInAppBrowser
             )
         }
 

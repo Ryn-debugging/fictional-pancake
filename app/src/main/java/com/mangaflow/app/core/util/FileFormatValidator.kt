@@ -8,6 +8,7 @@ import java.util.Locale
  */
 enum class SupportedLocalFileType {
     CBZ,
+    PDF,
     JPEG,
     PNG,
     WEBP
@@ -55,10 +56,16 @@ object FileFormatValidator {
 
     fun isCbzName(fileNameOrPath: String): Boolean = isArchiveName(fileNameOrPath)
 
+    fun isPdfName(fileNameOrPath: String): Boolean {
+        if (isSystemJunkEntry(fileNameOrPath)) return false
+        return extensionOf(fileNameOrPath) == "pdf"
+    }
+
     fun classifyByExtension(fileNameOrPath: String): SupportedLocalFileType? {
         if (isSystemJunkEntry(fileNameOrPath)) return null
         return when (extensionOf(fileNameOrPath)) {
             "cbz", "zip" -> SupportedLocalFileType.CBZ
+            "pdf" -> SupportedLocalFileType.PDF
             "jpg", "jpeg" -> SupportedLocalFileType.JPEG
             "png" -> SupportedLocalFileType.PNG
             "webp" -> SupportedLocalFileType.WEBP
@@ -72,6 +79,7 @@ object FileFormatValidator {
         "webp" -> "image/webp"
         "cbz" -> "application/vnd.comicbook+zip"
         "zip" -> "application/zip"
+        "pdf" -> "application/pdf"
         else -> null
     }
 
@@ -109,6 +117,34 @@ object FileFormatValidator {
             bytes[3] == 0x04.toByte()
         ) {
             return SupportedLocalFileType.CBZ
+        }
+
+        // PDF magic header: "%PDF-" (25 50 44 46 2D), tolerating optional UTF-8 BOM or leading whitespace
+        var pdfStart = 0
+        if (length >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
+        ) {
+            pdfStart = 3
+        }
+        while (pdfStart < length && (
+                bytes[pdfStart] == 0x20.toByte() ||
+                    bytes[pdfStart] == 0x09.toByte() ||
+                    bytes[pdfStart] == 0x0A.toByte() ||
+                    bytes[pdfStart] == 0x0D.toByte()
+                )
+        ) {
+            pdfStart++
+        }
+        if (length - pdfStart >= 5 &&
+            bytes[pdfStart] == 0x25.toByte() &&
+            bytes[pdfStart + 1] == 0x50.toByte() &&
+            bytes[pdfStart + 2] == 0x44.toByte() &&
+            bytes[pdfStart + 3] == 0x46.toByte() &&
+            bytes[pdfStart + 4] == 0x2D.toByte()
+        ) {
+            return SupportedLocalFileType.PDF
         }
 
         // PNG: 89 50 4E 47 0D 0A 1A 0A

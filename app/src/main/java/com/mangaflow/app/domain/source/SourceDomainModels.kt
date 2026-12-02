@@ -243,13 +243,22 @@ fun SourceError.toHealthState(): SourceHealthState = when (this) {
 }
 
 /**
+ * Sort order for browsing a source's main catalog.
+ */
+enum class SourceBrowseSort(val displayName: String) {
+    POPULAR("Popular"),
+    LATEST("Latest")
+}
+
+/**
  * Unified search query passed to [MangaSourceConnector.searchManga] and [MangaSourceEngine].
  */
 data class SourceSearchQuery(
     val query: String,
     val page: Int = 1,
     val categories: Set<String> = emptySet(),
-    val statusFilter: ReadingStatus? = null
+    val statusFilter: ReadingStatus? = null,
+    val sortBy: SourceBrowseSort = SourceBrowseSort.POPULAR
 ) {
     init {
         require(page >= 1) { "SourceSearchQuery.page must be >= 1" }

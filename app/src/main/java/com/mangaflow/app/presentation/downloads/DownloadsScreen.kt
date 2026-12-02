@@ -149,6 +149,8 @@ fun DownloadsScreen(
     ) { innerPadding ->
         AnimatedContent(
             targetState = loadState,
+            contentKey = { it::class },
+            transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
             label = "downloads_state_transition",
             modifier = Modifier
                 .fillMaxSize()

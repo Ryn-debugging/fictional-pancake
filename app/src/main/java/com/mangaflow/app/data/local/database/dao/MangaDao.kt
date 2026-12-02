@@ -207,4 +207,23 @@ interface MangaDao {
 
     @Query("DELETE FROM manga WHERE id = :mangaId")
     suspend fun deleteById(mangaId: Long)
+
+    /**
+     * Removes stale browse-cached manga (`in_library = 0`) older than [cutoffMillis] that have
+     * neither reading progress nor download records, preventing unbounded DB growth from catalog browsing.
+     */
+    @Query(
+        """
+        DELETE FROM manga
+        WHERE in_library = 0
+          AND updated_at < :cutoffMillis
+          AND NOT EXISTS (SELECT 1 FROM reading_progress rp WHERE rp.manga_id = manga.id)
+          AND NOT EXISTS (
+              SELECT 1 FROM downloads d
+              INNER JOIN chapters c ON c.id = d.chapter_id
+              WHERE c.manga_id = manga.id
+          )
+        """
+    )
+    suspend fun purgeStaleBrowseCache(cutoffMillis: Long): Int
 }

@@ -51,6 +51,7 @@ class LocalChapterPageLoader(
 
             when (chapter.sourceFormat) {
                 ChapterSourceFormat.CBZ -> resolveCbzPages(chapter.sourceUri)
+                ChapterSourceFormat.PDF -> resolvePdfPages(chapter.sourceUri)
                 ChapterSourceFormat.IMAGE_FOLDER -> resolveFolderPages(chapter.sourceUri)
                 ChapterSourceFormat.SINGLE_IMAGE -> resolveSingleOrBatchImagePages(chapter.sourceUri)
                 ChapterSourceFormat.REMOTE -> resolveRemotePages(chapter, sourceId)
@@ -126,6 +127,27 @@ class LocalChapterPageLoader(
                     ReaderPageSource.CbzEntry(
                         archiveUri = sourceUriString,
                         entryPath = entryPath
+                    )
+                }
+                AppResult.Success(pages)
+            }
+        }
+    }
+
+    private fun resolvePdfPages(sourceUriString: String): AppResult<List<ReaderPageSource>> {
+        val uri = Uri.parse(sourceUriString)
+        if (uri.scheme.equals("file", ignoreCase = true) &&
+            !UrlSecurityPolicy.isLocalFileUriAllowed(uri, context, downloadsRootDir = downloadsRootDir)
+        ) {
+            return AppResult.Error("Access to restricted local PDF path was blocked")
+        }
+        return when (val inspected = com.mangaflow.app.data.importer.PdfDocumentHelper.inspectPageCount(context, uri)) {
+            is AppResult.Error -> inspected
+            is AppResult.Success -> {
+                val pages = (0 until inspected.data).map { pageIndex ->
+                    ReaderPageSource.PdfPage(
+                        pdfUri = sourceUriString,
+                        pageIndex = pageIndex
                     )
                 }
                 AppResult.Success(pages)

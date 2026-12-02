@@ -45,6 +45,17 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
         applicationScope = scope
         scope.launch {
             runCatching { startupContainer.sourceEngine.restorePersistedSources() }
+            runCatching {
+                com.mangaflow.app.data.source.DefaultSourceBootstrapper.seedIfFirstRun(
+                    context = this@MangaFlowApplication,
+                    sourceEngine = startupContainer.sourceEngine,
+                    sourceRepository = startupContainer.mangaSourceRepository
+                )
+            }
+            runCatching {
+                val cutoffMillis = System.currentTimeMillis() - BROWSE_CACHE_RETENTION_MILLIS
+                startupContainer.mangaRepository.purgeStaleBrowseCache(cutoffMillis)
+            }
             // Interrupted downloads (process killed / device rebooted) resume from their last saved page.
             runCatching { startupContainer.offlineDownloadManager.recoverInterruptedDownloads() }
         }
@@ -95,6 +106,8 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
                 add(DirectPageUriMapper())
                 add(CbzPageKeyer())
                 add(CbzPageFetcher.Factory(this@MangaFlowApplication))
+                add(com.mangaflow.app.data.image.PdfPageKeyer())
+                add(com.mangaflow.app.data.image.PdfPageFetcher.Factory(this@MangaFlowApplication))
             }
             .memoryCache {
                 MemoryCache.Builder(this)
@@ -125,6 +138,8 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
     )
 
     internal companion object {
+        private const val BROWSE_CACHE_RETENTION_MILLIS: Long = 7L * 24L * 60L * 60L * 1_000L
+
         suspend fun resolveSourceConfigForImageUrl(
             connectors: List<com.mangaflow.app.domain.source.MangaSourceConnector>,
             getConfiguration: suspend (String) -> com.mangaflow.app.domain.source.SourceConfiguration?,

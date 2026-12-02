@@ -148,6 +148,8 @@ fun HomeScreen(
     ) { innerPadding ->
         AnimatedContent(
             targetState = loadState,
+            contentKey = { it::class },
+            transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
             label = "home_state_transition",
             modifier = Modifier
                 .fillMaxSize()

@@ -531,8 +531,18 @@ class Phase15WebConnectorsSyncUnitTest {
 
         val search = connector.searchManga(SourceSearchQuery("Windmill"), config) as AppResult.Success
         assertEquals(1, search.data.items.size)
-        assertTrue(search.data.hasNextPage)
+        assertFalse(search.data.hasNextPage)
         assertEquals("https://openreader.example/img/wm.jpg", search.data.items.first().coverUrl)
+
+        val pagedSearch = connector.searchManga(
+            SourceSearchQuery("Windmill"),
+            config.copy(
+                connectorConfigJson = HtmlSelectorConfig.DEFAULT_PRESET.copy(
+                    searchUrlTemplate = "{baseUrl}/search?q={query}&page={page}"
+                ).toJsonString()
+            )
+        ) as AppResult.Success
+        assertTrue(pagedSearch.data.hasNextPage)
 
         val chapters = connector.getChapterList("https://openreader.example/series/windmill", config) as AppResult.Success
         assertEquals(listOf(1.0, 2.0), chapters.data.map { it.chapterNumber })
@@ -975,6 +985,7 @@ class Phase15WebConnectorsSyncUiTest {
         composeRule.onNodeWithTag("source_add_custom_button").performClick()
         composeRule.onNodeWithTag("source_add_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("source_type_chip_html_selector").performScrollTo().performClick()
+        composeRule.onNodeWithTag("source_add_advanced_settings_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("source_add_use_cookies_checkbox").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("source_add_config_json_input").performScrollTo().assertIsDisplayed()
 

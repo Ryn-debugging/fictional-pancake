@@ -28,6 +28,11 @@ class MangaFlowTypeConverters {
     @TypeConverter
     fun fromChapterSourceFormat(value: ChapterSourceFormat): String = value.name
 
+    /**
+     * Converts stored format string back to [ChapterSourceFormat].
+     * Note: unknown tokens (for example, `PDF` if an APK is manually downgraded to `<= 1.2.0`)
+     * fall back to [ChapterSourceFormat.CBZ].
+     */
     @TypeConverter
     fun toChapterSourceFormat(raw: String): ChapterSourceFormat =
         ChapterSourceFormat.entries.firstOrNull { it.name == raw } ?: ChapterSourceFormat.CBZ

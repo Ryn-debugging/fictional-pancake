@@ -141,10 +141,19 @@ class HtmlSelectorSourceConnector(
         }
 
         val page = query.page.coerceAtLeast(1)
-        val searchUrl = renderSearchUrl(
-            template = selectorConfig.searchUrlTemplate,
+        val trimmedQuery = query.query.trim()
+        val isBrowseRequest = trimmedQuery.isEmpty()
+        val primaryTemplate = if (isBrowseRequest) {
+            selectorConfig.browseUrlTemplate.trim().ifEmpty { "{baseUrl}" }
+        } else {
+            selectorConfig.searchUrlTemplate
+        }
+
+        var activeTemplate = primaryTemplate
+        var searchUrl = renderSearchUrl(
+            template = activeTemplate,
             baseUrl = normalizedBase,
-            query = query.query.trim(),
+            query = trimmedQuery,
             page = page
         )
 
@@ -159,16 +168,51 @@ class HtmlSelectorSourceConnector(
         )
         if (response is AppResult.Error) return response
 
-        val doc = Jsoup.parse((response as AppResult.Success).data.body, searchUrl)
+        var doc = Jsoup.parse((response as AppResult.Success).data.body, searchUrl)
         detectDomAntiBotGate(doc, selectorConfig.searchItemSelector)?.let { blockedReason ->
             return SourceError.AccessBlocked(reason = blockedReason).toAppError()
         }
 
-        val itemElements = when (
+        var itemElements = when (
             val itemsRes = selectElementsStrict(doc, selectorConfig.searchItemSelector, "searchItemSelector")
         ) {
             is AppResult.Error -> return itemsRes
             is AppResult.Success -> itemsRes.data
+        }
+
+        // If homepage browse yielded no catalog items and searchUrlTemplate differs, try searchUrlTemplate as fallback
+        if (isBrowseRequest && itemElements.isEmpty() && activeTemplate != selectorConfig.searchUrlTemplate) {
+            val fallbackUrl = renderSearchUrl(
+                template = selectorConfig.searchUrlTemplate,
+                baseUrl = normalizedBase,
+                query = "",
+                page = page
+            )
+            val fallbackResponse = httpTransport.executeAuthorizedGet(
+                sourceId = metadata.sourceId,
+                url = fallbackUrl,
+                headers = buildAuthHeaders(config),
+                timeoutMillis = config.timeoutMillis,
+                allowLocalCleartextHttp = config.allowLocalCleartextHttp,
+                attachWebCookies = config.useWebViewCookies,
+                acceptHeader = HTML_ACCEPT_HEADER
+            )
+            if (fallbackResponse is AppResult.Success) {
+                val fallbackDoc = Jsoup.parse(fallbackResponse.data.body, fallbackUrl)
+                if (detectDomAntiBotGate(fallbackDoc, selectorConfig.searchItemSelector) == null) {
+                    val fallbackItems = selectElementsStrict(
+                        fallbackDoc,
+                        selectorConfig.searchItemSelector,
+                        "searchItemSelector"
+                    )
+                    if (fallbackItems is AppResult.Success && fallbackItems.data.isNotEmpty()) {
+                        activeTemplate = selectorConfig.searchUrlTemplate
+                        searchUrl = fallbackUrl
+                        doc = fallbackDoc
+                        itemElements = fallbackItems.data
+                    }
+                }
+            }
         }
         val limit = config.maxPageSize.coerceIn(1, 100)
         val items = ArrayList<CatalogMangaSummary>(itemElements.size.coerceAtMost(limit))
@@ -222,7 +266,8 @@ class HtmlSelectorSourceConnector(
             if (items.size >= limit) break
         }
 
-        val hasNext = if (selectorConfig.nextPageSelector.isNotBlank()) {
+        val supportsPagination = activeTemplate.contains("{page}")
+        val hasNext = if (supportsPagination && selectorConfig.nextPageSelector.isNotBlank()) {
             when (
                 val nextRes = selectElementsStrict(doc, selectorConfig.nextPageSelector, "nextPageSelector")
             ) {

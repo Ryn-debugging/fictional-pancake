@@ -79,6 +79,47 @@ class ThumbnailGenerator(
         decodeAndWriteThumbnail(cacheKey = cacheKey, imageBytes = entryBytes)
     }.getOrNull()
 
+    /**
+     * Renders page 0 of a local `.pdf` document at cover dimensions and writes a cached WebP thumbnail.
+     */
+    fun generateFromPdfFirstPage(
+        cacheKey: String,
+        pdfUri: Uri,
+        openFallbackStream: (() -> InputStream?)? = null
+    ): String? = runCatching {
+        val rendered = PdfDocumentHelper.renderPage(
+            context = context,
+            pdfUri = pdfUri,
+            pageIndex = 0,
+            requestedWidthPx = TARGET_WIDTH_PX,
+            requestedHeightPx = TARGET_HEIGHT_PX,
+            openFallbackStream = openFallbackStream
+        )
+        writeThumbnailBitmap(cacheKey = cacheKey, bitmap = rendered)
+    }.getOrNull()
+
+    private fun writeThumbnailBitmap(cacheKey: String, bitmap: Bitmap): String {
+        val scaled = scaleDownIfNeeded(bitmap, TARGET_WIDTH_PX, TARGET_HEIGHT_PX)
+        if (scaled !== bitmap) {
+            bitmap.recycle()
+        }
+
+        val outputFile = File(thumbnailsDir, "cover_${sha256Short(cacheKey)}.webp")
+        val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else {
+            @Suppress("DEPRECATION")
+            Bitmap.CompressFormat.WEBP
+        }
+
+        FileOutputStream(outputFile).use { out ->
+            scaled.compress(format, 82, out)
+        }
+        scaled.recycle()
+
+        return Uri.fromFile(outputFile).toString()
+    }
+
     private fun decodeAndWriteThumbnail(cacheKey: String, imageBytes: ByteArray): String? {
         if (imageBytes.isEmpty()) return null
 

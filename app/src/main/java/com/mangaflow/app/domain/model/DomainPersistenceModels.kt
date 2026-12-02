@@ -5,6 +5,7 @@ package com.mangaflow.app.domain.model
  */
 enum class ChapterSourceFormat {
     CBZ,
+    PDF,
     IMAGE_FOLDER,
     SINGLE_IMAGE,
     REMOTE

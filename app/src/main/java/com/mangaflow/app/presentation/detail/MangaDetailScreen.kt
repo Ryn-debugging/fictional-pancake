@@ -518,6 +518,8 @@ fun MangaDetailScreen(
     ) { innerPadding ->
         AnimatedContent(
             targetState = resolvedLoadState,
+            contentKey = { it::class },
+            transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
             label = "detail_state_transition",
             modifier = Modifier
                 .fillMaxSize()

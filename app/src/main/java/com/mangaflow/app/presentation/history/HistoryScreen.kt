@@ -159,6 +159,8 @@ fun HistoryScreen(
     ) { innerPadding ->
         AnimatedContent(
             targetState = loadState,
+            contentKey = { it::class },
+            transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
             label = "history_state_transition",
             modifier = Modifier
                 .fillMaxSize()

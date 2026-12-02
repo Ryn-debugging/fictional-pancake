@@ -155,6 +155,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -249,6 +250,36 @@ fun ReaderScreen(
 
     val view = LocalView.current
     val context = LocalContext.current
+    DisposableEffect(view, context) {
+        val window = context.findActivity()?.window
+        val previousCutoutMode = if (window != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val prev = window.attributes.layoutInDisplayCutoutMode
+            if (prev != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
+                runCatching {
+                    val attrs = window.attributes
+                    attrs.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    window.attributes = attrs
+                }
+            }
+            prev
+        } else {
+            null
+        }
+        onDispose {
+            if (window != null &&
+                previousCutoutMode != null &&
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+            ) {
+                runCatching {
+                    val attrs = window.attributes
+                    attrs.layoutInDisplayCutoutMode = previousCutoutMode
+                    window.attributes = attrs
+                }
+            }
+        }
+    }
+
     DisposableEffect(isFullscreen, view, context) {
         val window = context.findActivity()?.window
         val controller = if (window != null) {
@@ -518,23 +549,10 @@ private fun ReaderInteractiveViewport(
         }
     }
 
-    // Sync HorizontalPager page changes -> currentPage + zoom reset
-    LaunchedEffect(pagerState.currentPage, readerMode, spreadSlots) {
-        if (readerMode != ReaderMode.VERTICAL_SCROLL && !suppressPagerSync) {
-            val pagerPage = if (readerMode == ReaderMode.DOUBLE_PAGE) {
-                spreadSlots.getOrNull(pagerState.currentPage)?.primaryPage ?: 1
-            } else {
-                (pagerState.currentPage + 1).coerceIn(1, totalPages)
-            }
-            if (currentPage != pagerPage) {
-                currentPage = pagerPage
-                resetZoom()
-            }
-        }
-    }
-
-    // Align the active viewport container when switching readerMode or double-page cover offset
-    LaunchedEffect(readerMode, preferences.doublePageCoverOffset, totalPages) {
+    // Align the active viewport container FIRST when switching readerMode or double-page cover offset,
+    // and only then observe HorizontalPager swipes so stale pagerState.currentPage never resets currentPage.
+    LaunchedEffect(readerMode, preferences.doublePageCoverOffset, spreadSlots, totalPages) {
+        resetZoom()
         if (readerMode == ReaderMode.VERTICAL_SCROLL) {
             val targetIdx = (currentPage - 1).coerceIn(0, totalPages - 1)
             if (verticalListState.firstVisibleItemIndex != targetIdx) {
@@ -555,6 +573,21 @@ private fun ReaderInteractiveViewport(
                     suppressPagerSync = false
                 }
             }
+            snapshotFlow { pagerState.currentPage }
+                .drop(1)
+                .collect { settledSlot ->
+                    if (!suppressPagerSync) {
+                        val pagerPage = if (readerMode == ReaderMode.DOUBLE_PAGE) {
+                            spreadSlots.getOrNull(settledSlot)?.primaryPage ?: 1
+                        } else {
+                            (settledSlot + 1).coerceIn(1, totalPages)
+                        }
+                        if (currentPage != pagerPage) {
+                            currentPage = pagerPage
+                            resetZoom()
+                        }
+                    }
+                }
         }
     }
 
@@ -959,8 +992,8 @@ private fun ReaderInteractiveViewport(
                 contentPadding = PaddingValues(
                     start = horizontalPadding,
                     end = horizontalPadding,
-                    top = if (isHudVisible) 136.dp else if (isGapless) 0.dp else 16.dp,
-                    bottom = if (isHudVisible) 144.dp else if (isGapless) 0.dp else 16.dp
+                    top = if (isGapless) 0.dp else 12.dp,
+                    bottom = if (isGapless) 0.dp else 12.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(verticalSpacing)
             ) {
@@ -991,13 +1024,16 @@ private fun ReaderInteractiveViewport(
                 }
             }
         } else {
-            val horizontalPadding = if (scaleType == ReaderScaleType.FIT_WIDTH) 0.dp else 12.dp
-            val verticalPadding = if (isHudVisible) 72.dp else 8.dp
+            val horizontalPadding = when {
+                readerMode == ReaderMode.SINGLE_PAGE -> 0.dp
+                scaleType == ReaderScaleType.FIT_WIDTH -> 0.dp
+                else -> 8.dp
+            }
             HorizontalPager(
                 state = pagerState,
                 reverseLayout = direction == ReadingDirection.RIGHT_TO_LEFT,
                 userScrollEnabled = zoomScale <= 1.05f,
-                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = verticalPadding),
+                contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .then(gestureModifier)
@@ -1023,6 +1059,8 @@ private fun ReaderInteractiveViewport(
                             } else {
                                 secondPage
                             }
+                            val leftSource = session.pages.getOrNull(leftPage - 1)
+                            val rightSource = session.pages.getOrNull(rightPage - 1)
                             Row(
                                 modifier = Modifier.fillMaxSize(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1042,7 +1080,13 @@ private fun ReaderInteractiveViewport(
                                     gapless = false,
                                     surfaceColor = sheetSurfaceColor,
                                     contentColor = sheetContentColor,
-                                    pageSource = session.pages.getOrNull(leftPage - 1),
+                                    pageSource = leftSource,
+                                    cachedAspectRatio = leftSource?.let { pageAspectRatios[it] },
+                                    onAspectRatioResolved = { resolvedRatio ->
+                                        if (leftSource != null) {
+                                            pageAspectRatios[leftSource] = resolvedRatio
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                                 ReaderPageSheet(
@@ -1059,11 +1103,18 @@ private fun ReaderInteractiveViewport(
                                     gapless = false,
                                     surfaceColor = sheetSurfaceColor,
                                     contentColor = sheetContentColor,
-                                    pageSource = session.pages.getOrNull(rightPage - 1),
+                                    pageSource = rightSource,
+                                    cachedAspectRatio = rightSource?.let { pageAspectRatios[it] },
+                                    onAspectRatioResolved = { resolvedRatio ->
+                                        if (rightSource != null) {
+                                            pageAspectRatios[rightSource] = resolvedRatio
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         } else {
+                            val primarySource = session.pages.getOrNull(slot.primaryPage - 1)
                             ReaderPageSheet(
                                 mangaId = session.mangaId,
                                 chapterId = session.chapterId,
@@ -1078,11 +1129,18 @@ private fun ReaderInteractiveViewport(
                                 gapless = false,
                                 surfaceColor = sheetSurfaceColor,
                                 contentColor = sheetContentColor,
-                                pageSource = session.pages.getOrNull(slot.primaryPage - 1)
+                                pageSource = primarySource,
+                                cachedAspectRatio = primarySource?.let { pageAspectRatios[it] },
+                                onAspectRatioResolved = { resolvedRatio ->
+                                    if (primarySource != null) {
+                                        pageAspectRatios[primarySource] = resolvedRatio
+                                    }
+                                }
                             )
                         }
                     } else {
                         val pageNumber = pageIndex + 1
+                        val singleSource = session.pages.getOrNull(pageIndex)
                         ReaderPageSheet(
                             mangaId = session.mangaId,
                             chapterId = session.chapterId,
@@ -1097,7 +1155,13 @@ private fun ReaderInteractiveViewport(
                             gapless = false,
                             surfaceColor = sheetSurfaceColor,
                             contentColor = sheetContentColor,
-                            pageSource = session.pages.getOrNull(pageIndex)
+                            pageSource = singleSource,
+                            cachedAspectRatio = singleSource?.let { pageAspectRatios[it] },
+                            onAspectRatioResolved = { resolvedRatio ->
+                                if (singleSource != null) {
+                                    pageAspectRatios[singleSource] = resolvedRatio
+                                }
+                            }
                         )
                     }
                 }
@@ -1248,11 +1312,39 @@ private fun ReaderInteractiveViewport(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val isWebtoonPreset =
+                            readerMode == ReaderMode.VERTICAL_SCROLL && preferences.webtoonGapless
+                        FilterChip(
+                            selected = isWebtoonPreset,
+                            onClick = {
+                                onUpdatePreferences {
+                                    it.copy(
+                                        defaultMode = ReaderMode.VERTICAL_SCROLL,
+                                        webtoonGapless = true,
+                                        scaleType = ReaderScaleType.FIT_WIDTH
+                                    )
+                                }
+                            },
+                            label = { Text(text = "Webtoon") },
+                            modifier = Modifier.testTag("reader_mode_chip_webtoon")
+                        )
+
                         ReaderMode.entries.forEach { mode ->
+                            val isSelected = if (mode == ReaderMode.VERTICAL_SCROLL) {
+                                readerMode == ReaderMode.VERTICAL_SCROLL && !preferences.webtoonGapless
+                            } else {
+                                readerMode == mode
+                            }
                             FilterChip(
-                                selected = readerMode == mode,
+                                selected = isSelected,
                                 onClick = {
-                                    onUpdatePreferences { it.copy(defaultMode = mode) }
+                                    onUpdatePreferences {
+                                        if (mode == ReaderMode.VERTICAL_SCROLL) {
+                                            it.copy(defaultMode = mode, webtoonGapless = false)
+                                        } else {
+                                            it.copy(defaultMode = mode)
+                                        }
+                                    }
                                 },
                                 label = { Text(text = mode.displayName) },
                                 modifier = Modifier.testTag(
@@ -1514,10 +1606,39 @@ private fun ReaderSettingsBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                val isWebtoonSheetPreset =
+                    preferences.defaultMode == ReaderMode.VERTICAL_SCROLL && preferences.webtoonGapless
+                FilterChip(
+                    selected = isWebtoonSheetPreset,
+                    onClick = {
+                        onUpdatePreferences {
+                            it.copy(
+                                defaultMode = ReaderMode.VERTICAL_SCROLL,
+                                webtoonGapless = true,
+                                scaleType = ReaderScaleType.FIT_WIDTH
+                            )
+                        }
+                    },
+                    label = { Text(text = "Webtoon") },
+                    modifier = Modifier.testTag("reader_sheet_mode_webtoon")
+                )
                 ReaderMode.entries.forEach { mode ->
+                    val isSelected = if (mode == ReaderMode.VERTICAL_SCROLL) {
+                        preferences.defaultMode == ReaderMode.VERTICAL_SCROLL && !preferences.webtoonGapless
+                    } else {
+                        preferences.defaultMode == mode
+                    }
                     FilterChip(
-                        selected = preferences.defaultMode == mode,
-                        onClick = { onUpdatePreferences { it.copy(defaultMode = mode) } },
+                        selected = isSelected,
+                        onClick = {
+                            onUpdatePreferences {
+                                if (mode == ReaderMode.VERTICAL_SCROLL) {
+                                    it.copy(defaultMode = mode, webtoonGapless = false)
+                                } else {
+                                    it.copy(defaultMode = mode)
+                                }
+                            }
+                        },
                         label = { Text(text = mode.displayName) },
                         modifier = Modifier.testTag("reader_sheet_mode_${mode.name.lowercase()}")
                     )
@@ -1837,7 +1958,7 @@ internal fun computeReaderDecodeSize(
             width = Dimension(MAX_ORIGINAL_DECODE_WIDTH_PX),
             height = Dimension(MAX_WEBTOON_DECODE_HEIGHT_PX)
         )
-        readerMode == ReaderMode.VERTICAL_SCROLL -> Size(
+        readerMode == ReaderMode.VERTICAL_SCROLL || scaleType == ReaderScaleType.FIT_WIDTH -> Size(
             width = Dimension(decodeWidthPx),
             height = Dimension(MAX_WEBTOON_DECODE_HEIGHT_PX)
         )
@@ -1894,11 +2015,18 @@ private fun ReaderPageSheet(
     cachedAspectRatio: Float? = null,
     onAspectRatioResolved: ((Float) -> Unit)? = null
 ) {
-    val contentScale = when (scaleType) {
-        ReaderScaleType.FIT_SCREEN -> ContentScale.Fit
-        ReaderScaleType.FIT_WIDTH -> ContentScale.FillWidth
-        ReaderScaleType.FIT_HEIGHT -> ContentScale.FillHeight
-        ReaderScaleType.ORIGINAL -> ContentScale.None
+    val isSeamless = gapless && readerMode == ReaderMode.VERTICAL_SCROLL && pageSource != null
+    val isFramelessPaged = readerMode != ReaderMode.VERTICAL_SCROLL && pageSource != null
+    val effectiveContentScale = when {
+        isSeamless -> ContentScale.FillWidth
+        readerMode == ReaderMode.VERTICAL_SCROLL && scaleType == ReaderScaleType.ORIGINAL ->
+            ContentScale.FillWidth
+        readerMode != ReaderMode.VERTICAL_SCROLL && scaleType == ReaderScaleType.FIT_WIDTH ->
+            ContentScale.Fit
+        scaleType == ReaderScaleType.FIT_SCREEN -> ContentScale.Fit
+        scaleType == ReaderScaleType.FIT_WIDTH -> ContentScale.FillWidth
+        scaleType == ReaderScaleType.FIT_HEIGHT -> ContentScale.FillHeight
+        else -> ContentScale.None
     }
 
     var naturalAspectRatio by remember(pageSource) {
@@ -1910,10 +2038,23 @@ private fun ReaderPageSheet(
         }
     }
 
+    val updateAspectRatioFromDimensions: (Float, Float) -> Unit = { width, height ->
+        if (width.isFinite() && height.isFinite() && width > 0f && height > 0f) {
+            val resolvedRatio = clampReaderAspectRatio(width, height)
+            if (abs(naturalAspectRatio - resolvedRatio) > 0.001f) {
+                naturalAspectRatio = resolvedRatio
+            }
+            onAspectRatioResolved?.invoke(resolvedRatio)
+        }
+    }
+
     val cardModifier = when {
         pageSource == null -> modifier
             .fillMaxWidth()
             .aspectRatio(0.70f)
+        isSeamless -> modifier
+            .fillMaxWidth()
+            .aspectRatio(naturalAspectRatio)
         readerMode == ReaderMode.VERTICAL_SCROLL && scaleType == ReaderScaleType.FIT_HEIGHT -> modifier
             .fillMaxWidth()
             .height((viewportHeightDp - 16.dp).coerceAtLeast(240.dp))
@@ -1923,15 +2064,7 @@ private fun ReaderPageSheet(
         else -> modifier.fillMaxSize()
     }
 
-    val isSeamless = gapless && readerMode == ReaderMode.VERTICAL_SCROLL && pageSource != null
-    Card(
-        modifier = cardModifier,
-        shape = if (isSeamless) RectangleShape else MaterialTheme.shapes.medium,
-        border = if (isSeamless) null else BorderStroke(1.dp, contentColor.copy(alpha = 0.14f)),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSeamless) Color.Transparent else surfaceColor
-        )
-    ) {
+    val renderPageImageBody: @Composable () -> Unit = {
         if (pageSource != null) {
             var retryAttempt by remember(pageSource) { mutableIntStateOf(0) }
             val context = LocalContext.current
@@ -1940,101 +2073,154 @@ private fun ReaderPageSheet(
                     context = context,
                     pageSource = pageSource,
                     targetSize = targetDecodeSize,
-                    retryAttempt = retryAttempt
+                    retryAttempt = retryAttempt,
+                    onDecodedDimensions = updateAspectRatioFromDimensions
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("reader_rendered_page_$pageNumber"),
-                contentAlignment = Alignment.Center
-            ) {
-                SubcomposeAsyncImage(
-                    model = imageRequest,
-                    contentDescription = "Page $pageNumber of $totalPages",
-                    contentScale = contentScale,
-                    onState = { state ->
-                        if (state is AsyncImagePainter.State.Success) {
-                            val intrinsic = state.painter.intrinsicSize
-                            if (intrinsic.width.isFinite() &&
-                                intrinsic.height.isFinite() &&
-                                intrinsic.width > 0f &&
-                                intrinsic.height > 0f
-                            ) {
-                                val resolvedRatio = clampReaderAspectRatio(intrinsic.width, intrinsic.height)
-                                if (abs(naturalAspectRatio - resolvedRatio) > 0.001f) {
-                                    naturalAspectRatio = resolvedRatio
-                                }
-                                onAspectRatioResolved?.invoke(resolvedRatio)
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    when (painter.state) {
-                        is AsyncImagePainter.State.Loading -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(16.dp)
-                                    .testTag("reader_page_loading_$pageNumber"),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(32.dp),
-                                    strokeWidth = 3.dp
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "Loading page $pageNumber…",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = contentColor.copy(alpha = 0.72f)
-                                )
-                            }
-                        }
+            val isPagedFitWidth =
+                readerMode != ReaderMode.VERTICAL_SCROLL && scaleType == ReaderScaleType.FIT_WIDTH
 
-                        is AsyncImagePainter.State.Error -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(20.dp)
-                                    .testTag("reader_page_error_$pageNumber"),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.BrokenImage,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = "Failed to load page $pageNumber",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = contentColor,
-                                    textAlign = TextAlign.Center
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                FilledTonalButton(
-                                    onClick = { retryAttempt++ },
-                                    modifier = Modifier.testTag("reader_page_retry_$pageNumber")
+            val renderImageBox: @Composable (Modifier) -> Unit = { imageContainerModifier ->
+                Box(
+                    modifier = imageContainerModifier,
+                    contentAlignment = Alignment.Center
+                ) {
+                    SubcomposeAsyncImage(
+                        model = imageRequest,
+                        contentDescription = "Page $pageNumber of $totalPages",
+                        contentScale = effectiveContentScale,
+                        onState = { state ->
+                            if (state is AsyncImagePainter.State.Success) {
+                                val intrinsic = state.painter.intrinsicSize
+                                updateAspectRatioFromDimensions(intrinsic.width, intrinsic.height)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        val currentPainterState = painter.state
+                        LaunchedEffect(currentPainterState) {
+                            if (currentPainterState is AsyncImagePainter.State.Success) {
+                                val intrinsic = currentPainterState.painter.intrinsicSize
+                                updateAspectRatioFromDimensions(intrinsic.width, intrinsic.height)
+                            }
+                        }
+                        when (currentPainterState) {
+                            is AsyncImagePainter.State.Loading -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(16.dp)
+                                        .testTag("reader_page_loading_$pageNumber"),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(32.dp),
+                                        strokeWidth = 3.dp
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "Loading page $pageNumber…",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = contentColor.copy(alpha = 0.72f)
+                                    )
+                                }
+                            }
+
+                            is AsyncImagePainter.State.Error -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(20.dp)
+                                        .testTag("reader_page_error_$pageNumber"),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Refresh,
+                                        imageVector = Icons.Outlined.BrokenImage,
                                         contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(40.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(text = "Retry Page")
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = "Failed to load page $pageNumber",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = contentColor,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    FilledTonalButton(
+                                        onClick = { retryAttempt++ },
+                                        modifier = Modifier.testTag("reader_page_retry_$pageNumber")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(text = "Retry Page")
+                                    }
                                 }
                             }
-                        }
 
-                        else -> SubcomposeAsyncImageContent()
+                            else -> SubcomposeAsyncImageContent()
+                        }
                     }
+                }
+            }
+
+            if (isPagedFitWidth) {
+                val pageScrollState = rememberScrollState()
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val expectedHeight = maxWidth / naturalAspectRatio.coerceAtLeast(MIN_WEBTOON_ASPECT_RATIO)
+                    val needsVerticalScroll = expectedHeight > maxHeight + 1.dp
+                    LaunchedEffect(needsVerticalScroll, pageSource) {
+                        if (!needsVerticalScroll && pageScrollState.value != 0) {
+                            pageScrollState.scrollTo(0)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (needsVerticalScroll) {
+                                    Modifier.verticalScroll(pageScrollState)
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = if (needsVerticalScroll) Alignment.TopCenter else Alignment.Center
+                    ) {
+                        renderImageBox(
+                            if (needsVerticalScroll) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(naturalAspectRatio)
+                                    .testTag("reader_rendered_page_$pageNumber")
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .testTag("reader_rendered_page_$pageNumber")
+                            }
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    renderImageBox(
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("reader_rendered_page_$pageNumber")
+                    )
                 }
             }
         } else {
@@ -2080,6 +2266,35 @@ private fun ReaderPageSheet(
                     style = MaterialTheme.typography.labelMedium,
                     color = contentColor.copy(alpha = 0.55f)
                 )
+            }
+        }
+    }
+
+    when {
+        isSeamless -> {
+            Box(
+                modifier = cardModifier.testTag("reader_seamless_page_$pageNumber"),
+                contentAlignment = Alignment.Center
+            ) {
+                renderPageImageBody()
+            }
+        }
+        isFramelessPaged -> {
+            Box(
+                modifier = cardModifier,
+                contentAlignment = Alignment.Center
+            ) {
+                renderPageImageBody()
+            }
+        }
+        else -> {
+            Card(
+                modifier = cardModifier,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, contentColor.copy(alpha = 0.14f)),
+                colors = CardDefaults.cardColors(containerColor = surfaceColor)
+            ) {
+                renderPageImageBody()
             }
         }
     }

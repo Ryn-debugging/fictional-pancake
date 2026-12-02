@@ -27,4 +27,5 @@ interface MangaRepository {
     suspend fun getMangaIdsBySource(sourceId: String): List<Long>
     suspend fun deleteMangaBySource(sourceId: String)
     suspend fun deleteManga(mangaId: Long)
+    suspend fun purgeStaleBrowseCache(cutoffMillis: Long): Int = 0
 }

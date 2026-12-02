@@ -109,7 +109,8 @@ data class CustomJsonMappingConfig(
  */
 @Serializable
 data class HtmlSelectorConfig(
-    val searchUrlTemplate: String = "{baseUrl}/search?q={query}&page={page}",
+    val searchUrlTemplate: String = "{baseUrl}/search?q={query}",
+    val browseUrlTemplate: String = "{baseUrl}",
     val searchItemSelector: String = ".manga-item, article",
     val itemTitleSelector: String = "h2, h3, .title, a",
     val itemLinkSelector: String = "a[href]",

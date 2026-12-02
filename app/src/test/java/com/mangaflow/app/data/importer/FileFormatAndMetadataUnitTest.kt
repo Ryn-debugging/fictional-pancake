@@ -33,13 +33,15 @@ class FileFormatAndMetadataUnitTest {
         val webpHeader = byteArrayOf(
             0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50
         )
-        val pdfBytes = "%PDF-1.7 fake archive".toByteArray()
+        val pdfBytes = "%PDF-1.7 valid header".toByteArray()
+        val unknownBytes = "PLAIN TEXT UNSUPPORTED".toByteArray()
 
         assertEquals(SupportedLocalFileType.CBZ, FileFormatValidator.sniffBinaryHeader(zipHeader))
         assertEquals(SupportedLocalFileType.JPEG, FileFormatValidator.sniffBinaryHeader(jpegHeader))
         assertEquals(SupportedLocalFileType.PNG, FileFormatValidator.sniffBinaryHeader(pngHeader))
         assertEquals(SupportedLocalFileType.WEBP, FileFormatValidator.sniffBinaryHeader(webpHeader))
-        assertNull(FileFormatValidator.sniffBinaryHeader(pdfBytes))
+        assertEquals(SupportedLocalFileType.PDF, FileFormatValidator.sniffBinaryHeader(pdfBytes))
+        assertNull(FileFormatValidator.sniffBinaryHeader(unknownBytes))
         assertNull(FileFormatValidator.sniffBinaryHeader(ByteArray(0)))
 
         assertTrue(FileFormatValidator.isSystemJunkEntry("__MACOSX/._001.jpg"))
@@ -50,8 +52,11 @@ class FileFormatAndMetadataUnitTest {
         assertTrue(FileFormatValidator.isArchiveName("volume_01.cbz"))
         assertTrue(FileFormatValidator.isArchiveName("volume_01.zip"))
         assertTrue(FileFormatValidator.isCbzName("volume_01.zip"))
+        assertTrue(FileFormatValidator.isPdfName("chapter_01.pdf"))
         assertEquals(SupportedLocalFileType.CBZ, FileFormatValidator.classifyByExtension("volume_01.zip"))
+        assertEquals(SupportedLocalFileType.PDF, FileFormatValidator.classifyByExtension("chapter_01.pdf"))
         assertEquals("application/zip", FileFormatValidator.mimeTypeForFilename("volume_01.zip"))
+        assertEquals("application/pdf", FileFormatValidator.mimeTypeForFilename("chapter_01.pdf"))
     }
 
     @Test

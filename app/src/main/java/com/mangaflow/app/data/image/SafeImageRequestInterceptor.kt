@@ -35,6 +35,12 @@ class SafeImageRequestInterceptor(
                 }
                 validateUriString(data.archiveUri)
             }
+            is ReaderPageSource.PdfPage -> {
+                if (data.pageIndex < 0) {
+                    throw SecurityException("Blocked negative PDF page index")
+                }
+                validateUriString(data.pdfUri)
+            }
             is ReaderPageSource.DirectUri -> validateUriString(data.uri)
             is Uri -> validateUri(data)
             is String -> validateUriString(data)

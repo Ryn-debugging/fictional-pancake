@@ -46,7 +46,10 @@ class MangaDexSourceConnector(
     sourceName: String = "MangaDex",
     baseUrl: String? = DEFAULT_BASE_URL,
     languageCode: String = "multi",
-    private val httpTransport: SourceHttpTransport
+    private val httpTransport: SourceHttpTransport,
+    private val rateLimiter: com.mangaflow.app.data.source.network.SourceRateLimiter =
+        com.mangaflow.app.data.source.network.SourceRateLimiter.Shared,
+    private val minRequestIntervalMillis: Long = DEFAULT_MIN_REQUEST_INTERVAL_MS
 ) : MangaSourceConnector {
 
     override val metadata: SourceMetadata = SourceMetadata(
@@ -68,6 +71,23 @@ class MangaDexSourceConnector(
         isLenient = true
     }
 
+    private suspend fun performThrottledGet(
+        url: String,
+        config: SourceConfiguration,
+        acceptHeader: String
+    ): AppResult<com.mangaflow.app.data.source.network.SourceHttpResponse> {
+        rateLimiter.acquire(metadata.sourceId, minRequestIntervalMillis)
+        return httpTransport.executeAuthorizedGet(
+            sourceId = metadata.sourceId,
+            url = url,
+            headers = buildHeaders(config),
+            timeoutMillis = config.timeoutMillis,
+            allowLocalCleartextHttp = config.allowLocalCleartextHttp,
+            attachWebCookies = config.useWebViewCookies,
+            acceptHeader = acceptHeader
+        )
+    }
+
     override suspend fun checkAvailability(config: SourceConfiguration): SourceAvailabilityStatus {
         if (!config.isEnabled) {
             return SourceAvailabilityStatus(
@@ -81,15 +101,10 @@ class MangaDexSourceConnector(
                 message = "Configure a valid HTTPS URL (e.g. $DEFAULT_BASE_URL)"
             )
 
-        val headers = buildHeaders(config)
         val started = System.currentTimeMillis()
-        val response = httpTransport.executeAuthorizedGet(
-            sourceId = metadata.sourceId,
+        val response = performThrottledGet(
             url = "$base/ping",
-            headers = headers,
-            timeoutMillis = config.timeoutMillis,
-            allowLocalCleartextHttp = config.allowLocalCleartextHttp,
-            attachWebCookies = config.useWebViewCookies,
+            config = config,
             acceptHeader = "text/plain, application/json, */*"
         )
         val latency = (System.currentTimeMillis() - started).coerceAtLeast(0L)
@@ -145,20 +160,21 @@ class MangaDexSourceConnector(
             append("&includes[]=author")
             append("&contentRating[]=safe")
             append("&contentRating[]=suggestive")
-            append("&order[followedCount]=desc")
+            when (query.sortBy) {
+                com.mangaflow.app.domain.source.SourceBrowseSort.POPULAR ->
+                    append("&order[followedCount]=desc")
+                com.mangaflow.app.domain.source.SourceBrowseSort.LATEST ->
+                    append("&order[latestUploadedChapter]=desc")
+            }
             val trimmedQuery = query.query.trim()
             if (trimmedQuery.isNotEmpty()) {
                 append("&title=").append(URLEncoder.encode(trimmedQuery, StandardCharsets.UTF_8.name()))
             }
         }
 
-        val response = httpTransport.executeAuthorizedGet(
-            sourceId = metadata.sourceId,
+        val response = performThrottledGet(
             url = url,
-            headers = buildHeaders(config),
-            timeoutMillis = config.timeoutMillis,
-            allowLocalCleartextHttp = config.allowLocalCleartextHttp,
-            attachWebCookies = config.useWebViewCookies,
+            config = config,
             acceptHeader = "application/json"
         )
         if (response is AppResult.Error) return response
@@ -217,13 +233,9 @@ class MangaDexSourceConnector(
 
         val encodedKey = URLEncoder.encode(trimmedKey, StandardCharsets.UTF_8.name())
         val url = "$normalizedBase/manga/$encodedKey?includes[]=cover_art&includes[]=author&includes[]=artist"
-        val response = httpTransport.executeAuthorizedGet(
-            sourceId = metadata.sourceId,
+        val response = performThrottledGet(
             url = url,
-            headers = buildHeaders(config),
-            timeoutMillis = config.timeoutMillis,
-            allowLocalCleartextHttp = config.allowLocalCleartextHttp,
-            attachWebCookies = config.useWebViewCookies,
+            config = config,
             acceptHeader = "application/json"
         )
         if (response is AppResult.Error) return response
@@ -267,13 +279,9 @@ class MangaDexSourceConnector(
             "&contentRating[]=safe&contentRating[]=suggestive" +
             "&order[chapter]=asc&includeFuturePublishAt=0$langParam"
 
-        val response = httpTransport.executeAuthorizedGet(
-            sourceId = metadata.sourceId,
+        val response = performThrottledGet(
             url = url,
-            headers = buildHeaders(config),
-            timeoutMillis = config.timeoutMillis,
-            allowLocalCleartextHttp = config.allowLocalCleartextHttp,
-            attachWebCookies = config.useWebViewCookies,
+            config = config,
             acceptHeader = "application/json"
         )
         if (response is AppResult.Error) return response
@@ -334,13 +342,9 @@ class MangaDexSourceConnector(
 
         val encodedKey = URLEncoder.encode(trimmedKey, StandardCharsets.UTF_8.name())
         val url = "$normalizedBase/at-home/server/$encodedKey"
-        val response = httpTransport.executeAuthorizedGet(
-            sourceId = metadata.sourceId,
+        val response = performThrottledGet(
             url = url,
-            headers = buildHeaders(config),
-            timeoutMillis = config.timeoutMillis,
-            allowLocalCleartextHttp = config.allowLocalCleartextHttp,
-            attachWebCookies = config.useWebViewCookies,
+            config = config,
             acceptHeader = "application/json"
         )
         if (response is AppResult.Error) return response
@@ -560,5 +564,6 @@ class MangaDexSourceConnector(
         const val DEFAULT_SOURCE_ID: String = "mangadex"
         const val DEFAULT_BASE_URL: String = "https://api.mangadex.org"
         const val UPLOADS_BASE_URL: String = "https://uploads.mangadex.org"
+        const val DEFAULT_MIN_REQUEST_INTERVAL_MS: Long = 250L
     }
 }

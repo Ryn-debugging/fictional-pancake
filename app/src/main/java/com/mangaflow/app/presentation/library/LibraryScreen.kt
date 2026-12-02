@@ -594,6 +594,8 @@ fun LibraryScreen(
             val libraryBodyContent: @Composable () -> Unit = {
                 AnimatedContent(
                     targetState = loadState,
+                    contentKey = { it::class },
+                    transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
                     label = "library_state_transition",
                     modifier = Modifier.fillMaxSize()
                 ) { state ->
@@ -1164,7 +1166,7 @@ private fun LocalImportPickerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Select legally obtained .cbz / .zip comic archives, standalone images (.jpg, .png, .webp), or a local manga folder via Android Storage Access Framework.",
+                    text = "Select legally obtained .cbz / .zip comic archives, .pdf manga/manhwa files, or a local manga folder via Android Storage Access Framework.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1176,7 +1178,7 @@ private fun LocalImportPickerDialog(
                 ) {
                     Icon(imageVector = Icons.Outlined.Description, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "Select CBZ / ZIP or Image Files")
+                    Text(text = "Select CBZ / ZIP or PDF Files")
                 }
                 OutlinedButton(
                     onClick = onPickFolder,

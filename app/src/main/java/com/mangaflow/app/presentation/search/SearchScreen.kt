@@ -115,6 +115,7 @@ fun SearchScreen(
     onAddRemoteToLibrary: ((sourceId: String, sourceMangaKey: String) -> Unit)? = null,
     onOpenRemoteMangaDetail: ((sourceId: String, sourceMangaKey: String) -> Unit)? = null,
     onOpenSourceManager: (() -> Unit)? = null,
+    onBrowseSource: ((sourceId: String) -> Unit)? = null,
     onOpenInAppBrowser: ((sourceId: String, url: String, title: String, allowLocalHttp: Boolean) -> Unit)? = null,
     onDismissActionMessage: (() -> Unit)? = null
 ) {
@@ -331,6 +332,8 @@ fun SearchScreen(
 
             AnimatedContent(
                 targetState = resolvedState,
+                contentKey = { it::class },
+                transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
                 label = "search_state_transition",
                 modifier = Modifier.fillMaxSize()
             ) { state ->
@@ -362,11 +365,20 @@ fun SearchScreen(
 
                     is UiLoadState.Success -> {
                         val ui = state.data
-                        val hasRemoteConnectors = ui.availableSources.any {
+                        val enabledRemoteSources = ui.availableSources.filter {
                             it.kind == SourceKind.AUTHORIZED_REMOTE && it.isEnabled
                         }
+                        val hasRemoteConnectors = enabledRemoteSources.isNotEmpty()
 
                         Column(modifier = Modifier.fillMaxSize()) {
+                            if (enabledRemoteSources.isNotEmpty() && onBrowseSource != null && activeQuery.isBlank()) {
+                                BrowseSourcesStrip(
+                                    sources = enabledRemoteSources,
+                                    onBrowseSource = onBrowseSource,
+                                    onOpenSourceManager = onOpenSourceManager
+                                )
+                            }
+
                             // Status + Favorites chip row
                             StatusFilterChipRow(
                                 selectedStatus = ui.selectedStatus,
@@ -668,6 +680,67 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowseSourcesStrip(
+    sources: List<SourceFilterOption>,
+    onBrowseSource: (String) -> Unit,
+    onOpenSourceManager: (() -> Unit)?
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 6.dp)
+            .testTag("search_browse_sources_row"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Browse Sources",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (onOpenSourceManager != null) {
+                TextButton(
+                    onClick = onOpenSourceManager,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text(text = "Manage")
+                }
+            }
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(sources, key = { "browse_${it.sourceId}" }) { source ->
+                FilledTonalButton(
+                    onClick = { onBrowseSource(source.sourceId) },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("search_browse_source_${source.sourceId}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudQueue,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = source.sourceName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

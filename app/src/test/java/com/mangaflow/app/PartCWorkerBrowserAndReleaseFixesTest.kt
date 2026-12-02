@@ -103,12 +103,12 @@ class PartCWorkerAndReleaseUnitTest {
         )
     }
 
-    // ── Version 1.2.0 & User-Agent check (Item 12 / 14 / 15) ─────────────────
+    // ── Version 1.3.0 & User-Agent check (Item 12 / 14 / 15) ─────────────────
 
     @Test
-    fun `BuildConfig reflects version 1_2_0 and transport sends honest MangaFlow User-Agent`() = runTest {
-        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
-        assertEquals(120, BuildConfig.VERSION_CODE)
+    fun `BuildConfig reflects version 1_3_0 and transport sends honest MangaFlow User-Agent`() = runTest {
+        assertEquals("1.3.0", BuildConfig.VERSION_NAME)
+        assertEquals(130, BuildConfig.VERSION_CODE)
 
         val recordedUaHeaders = mutableListOf<String?>()
         val transport = UrlConnectionSourceHttpTransport(
@@ -138,14 +138,14 @@ class PartCWorkerAndReleaseUnitTest {
         )
 
         transport.get("https://api.example.org/health")
-        assertEquals(listOf("MangaFlow/1.2.0 (Android)"), recordedUaHeaders)
+        assertEquals(listOf("MangaFlow/1.3.0 (Android)"), recordedUaHeaders)
 
         // Explicit User-Agent header passed by caller is preserved cleanly
         transport.get(
             url = "https://api.example.org/custom",
-            headers = mapOf("User-Agent" to "MangaFlow-TestClient/1.2.0")
+            headers = mapOf("User-Agent" to "MangaFlow-TestClient/1.3.0")
         )
-        assertEquals("MangaFlow-TestClient/1.2.0", recordedUaHeaders.last())
+        assertEquals("MangaFlow-TestClient/1.3.0", recordedUaHeaders.last())
     }
 
     // ── Item 12: Archived sources skipped, batch cap & pacing delay ──────────

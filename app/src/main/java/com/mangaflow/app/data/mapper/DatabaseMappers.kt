@@ -146,6 +146,7 @@ fun ChapterWithProgressRow.toUiModel(): ChapterItem {
     }
     val formatTag = when (chapter.sourceFormat) {
         ChapterSourceFormat.CBZ -> "Local • CBZ"
+        ChapterSourceFormat.PDF -> "Local • PDF"
         ChapterSourceFormat.IMAGE_FOLDER -> "Local • Folder"
         ChapterSourceFormat.SINGLE_IMAGE -> "Local • Image"
         ChapterSourceFormat.REMOTE -> "Authorized Remote"

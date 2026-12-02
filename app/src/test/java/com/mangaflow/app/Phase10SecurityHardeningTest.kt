@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.mangaflow.app.core.common.AppResult
@@ -794,12 +796,14 @@ class Phase10SourceManagerSecurityUiTest {
             }
             composeRule.onNodeWithTag("source_add_dialog").assertIsDisplayed()
 
+            composeRule.onNodeWithTag("source_add_name_input").performScrollTo().performTextInput("Local Dev API")
+            composeRule.onNodeWithTag("source_add_url_input").performScrollTo().performTextInput("http://127.0.0.1:8080")
+            composeRule.onNodeWithTag("source_add_advanced_settings_toggle").performScrollTo().performClick()
+            composeRule.onNodeWithTag("source_add_id_input").performScrollTo().performTextClearance()
             composeRule.onNodeWithTag("source_add_id_input").performTextInput("LOCAL_DEV")
-            composeRule.onNodeWithTag("source_add_name_input").performTextInput("Local Dev API")
-            composeRule.onNodeWithTag("source_add_url_input").performTextInput("http://127.0.0.1:8080")
 
             // Opt-in checkbox appears for http:// and trying to confirm without checking shows error
-            composeRule.onNodeWithTag("source_add_allow_local_http_checkbox").assertIsDisplayed()
+            composeRule.onNodeWithTag("source_add_allow_local_http_checkbox").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("source_add_confirm_button").performClick()
             composeRule.onNodeWithTag("source_add_validation_error").assertIsDisplayed()
             composeRule.onNodeWithText("unless local HTTP opt-in", substring = true).assertIsDisplayed()

@@ -382,6 +382,7 @@ class Phase7SearchAndSourceManagerUnitTest {
             it is UiLoadState.Success &&
                 it.data.localMatches.size == 3 &&
                 it.data.localMatches.firstOrNull { m -> m.id == idAlpha }?.categories?.contains("Cyberpunk") == true &&
+                it.data.localMatches.firstOrNull { m -> m.id == idGamma }?.categories?.contains("Cyberpunk") == true &&
                 it.data.localMatches.firstOrNull { m -> m.id == idBeta }?.lastReadAtMillis == 50_000L
         }
 
@@ -403,7 +404,9 @@ class Phase7SearchAndSourceManagerUnitTest {
         searchVm.selectSourceFilter(null)
         searchVm.selectCategoryFilter("Cyberpunk")
         state = (searchVm.uiState.first {
-            it is UiLoadState.Success && it.data.selectedCategoryName == "Cyberpunk"
+            it is UiLoadState.Success &&
+                it.data.selectedSourceId == null &&
+                it.data.selectedCategoryName == "Cyberpunk"
         } as UiLoadState.Success).data
         assertEquals(setOf("Alpha Dawn", "Gamma Station"), state.localMatches.map { it.title }.toSet())
 

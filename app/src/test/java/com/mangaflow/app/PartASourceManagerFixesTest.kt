@@ -620,6 +620,7 @@ class PartASourceManagerFixesUiTest {
 
         composeRule.onNodeWithTag("source_add_custom_button").performClick()
         composeRule.onNodeWithTag("source_add_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("source_add_advanced_settings_toggle").performScrollTo().performClick()
 
         // 1. HTML Selector -> populates HtmlSelectorConfig and enables cookies
         composeRule.onNodeWithTag("source_type_chip_html_selector").performScrollTo().performClick()
@@ -696,6 +697,7 @@ class PartASourceManagerFixesUiTest {
         }
 
         composeRule.onNodeWithTag("source_add_custom_button").performClick()
+        composeRule.onNodeWithTag("source_add_advanced_settings_toggle").performScrollTo().performClick()
 
         // Duplicate sourceId is rejected inline inside dialog
         composeRule.onNodeWithTag("source_add_id_input").performScrollTo().performTextInput("KOMGA_MAIN")

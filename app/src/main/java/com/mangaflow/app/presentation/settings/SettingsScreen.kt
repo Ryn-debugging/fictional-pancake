@@ -295,10 +295,44 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val isWebtoonDefault =
+                            readerPreferences.defaultMode == ReaderMode.VERTICAL_SCROLL &&
+                                readerPreferences.webtoonGapless
+                        FilterChip(
+                            selected = isWebtoonDefault,
+                            onClick = {
+                                onUpdateReaderPreferences(
+                                    readerPreferences.copy(
+                                        defaultMode = ReaderMode.VERTICAL_SCROLL,
+                                        webtoonGapless = true,
+                                        scaleType = ReaderScaleType.FIT_WIDTH
+                                    )
+                                )
+                            },
+                            label = { Text(text = "Webtoon") },
+                            modifier = Modifier.testTag("settings_reader_mode_webtoon")
+                        )
                         ReaderMode.entries.forEach { mode ->
+                            val isSelected = if (mode == ReaderMode.VERTICAL_SCROLL) {
+                                readerPreferences.defaultMode == ReaderMode.VERTICAL_SCROLL &&
+                                    !readerPreferences.webtoonGapless
+                            } else {
+                                readerPreferences.defaultMode == mode
+                            }
                             FilterChip(
-                                selected = readerPreferences.defaultMode == mode,
-                                onClick = { onSelectReaderMode(mode) },
+                                selected = isSelected,
+                                onClick = {
+                                    if (mode == ReaderMode.VERTICAL_SCROLL && readerPreferences.webtoonGapless) {
+                                        onUpdateReaderPreferences(
+                                            readerPreferences.copy(
+                                                defaultMode = mode,
+                                                webtoonGapless = false
+                                            )
+                                        )
+                                    } else {
+                                        onSelectReaderMode(mode)
+                                    }
+                                },
                                 label = { Text(text = mode.displayName) },
                                 modifier = Modifier.testTag(
                                     "settings_reader_mode_${mode.name.lowercase()}"
@@ -632,7 +666,7 @@ fun SettingsScreen(
                 SettingsGroupCard(
                     icon = androidx.compose.material.icons.Icons.Outlined.FolderOpen,
                     title = "Watched Local Folders",
-                    subtitle = "Monitor SAF directories incrementally for new .cbz/.zip or image chapters",
+                    subtitle = "Monitor SAF directories incrementally for new .cbz/.zip/.pdf or image-folder chapters",
                     modifier = Modifier.testTag("settings_watched_folders_card")
                 ) {
                     if (settingsActionState.watchedFolders.isEmpty()) {

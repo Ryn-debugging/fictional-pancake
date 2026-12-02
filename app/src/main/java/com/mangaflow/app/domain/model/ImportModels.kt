@@ -24,6 +24,14 @@ sealed interface ReaderPageSource {
     ) : ReaderPageSource
 
     /**
+     * Renders a single 0-indexed page ([pageIndex]) from a local `.pdf` document ([pdfUri]).
+     */
+    data class PdfPage(
+        val pdfUri: String,
+        val pageIndex: Int
+    ) : ReaderPageSource
+
+    /**
      * Loads a direct SAF document or local file image URI ([uri]).
      */
     data class DirectUri(

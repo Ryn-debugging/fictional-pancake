@@ -1,5 +1,6 @@
 package com.mangaflow.app.presentation.sourcemanager
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 
 import androidx.compose.animation.AnimatedContent
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,9 +33,14 @@ import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -44,6 +52,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -122,10 +131,13 @@ fun SourceManagerScreen(
     onDismissBanner: () -> Unit = {},
     onRetry: (() -> Unit)? = null,
     onOpenInAppBrowser: ((sourceId: String, url: String, title: String, allowLocalHttp: Boolean) -> Unit)? = null,
-    onClearSourceCookies: ((sourceId: String, url: String) -> Unit)? = null
+    onClearSourceCookies: ((sourceId: String, url: String) -> Unit)? = null,
+    onBrowseSource: ((sourceId: String) -> Unit)? = null,
+    onOpenLibrary: (() -> Unit)? = null
 ) {
     var showEditorDialog by rememberSaveable { mutableStateOf(false) }
     var editingSourceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var presetConnectorTypeName by rememberSaveable { mutableStateOf<String?>(null) }
 
     val successState = (loadState as? UiLoadState.Success)?.data
     val editingEntry = editingSourceId?.let { targetId ->
@@ -134,21 +146,29 @@ fun SourceManagerScreen(
     val existingSourceIds = remember(successState?.entries) {
         successState?.entries?.map { it.metadata.sourceId }?.toSet().orEmpty()
     }
+    val hasMangaDexInstalled = remember(existingSourceIds) {
+        existingSourceIds.any { it.equals(com.mangaflow.app.data.source.connector.MangaDexSourceConnector.DEFAULT_SOURCE_ID, ignoreCase = true) }
+    }
     val saveState = successState?.saveState ?: SaveSourceState.Idle
 
     LaunchedEffect(saveState, showEditorDialog) {
         if (showEditorDialog && saveState is SaveSourceState.Saved) {
             showEditorDialog = false
             editingSourceId = null
+            presetConnectorTypeName = null
             onResetConnectionTest()
             onResetSaveState()
         }
     }
 
     if (showEditorDialog) {
-        key(editingSourceId ?: "__NEW__") {
+        val initialPresetType = presetConnectorTypeName?.let { typeName ->
+            com.mangaflow.app.domain.model.SourceConnectorType.entries.firstOrNull { it.name == typeName }
+        }
+        key(editingSourceId ?: ("__NEW__" + (presetConnectorTypeName ?: ""))) {
             RemoteSourceEditorDialog(
                 editingEntry = editingEntry,
+                initialConnectorType = initialPresetType,
                 existingSourceIds = existingSourceIds,
                 connectionTestState = successState?.connectionTestState ?: ConnectionTestState.Idle,
                 saveState = saveState,
@@ -172,6 +192,7 @@ fun SourceManagerScreen(
                         if (saved) {
                             showEditorDialog = false
                             editingSourceId = null
+                            presetConnectorTypeName = null
                             onResetConnectionTest()
                             onResetSaveState()
                         }
@@ -181,6 +202,7 @@ fun SourceManagerScreen(
                     if (saveState !is SaveSourceState.Saving) {
                         showEditorDialog = false
                         editingSourceId = null
+                        presetConnectorTypeName = null
                         onResetConnectionTest()
                         onResetSaveState()
                     }
@@ -242,6 +264,7 @@ fun SourceManagerScreen(
             ExtendedFloatingActionButton(
                 onClick = {
                     editingSourceId = null
+                    presetConnectorTypeName = null
                     onResetConnectionTest()
                     onResetSaveState()
                     showEditorDialog = true
@@ -252,13 +275,15 @@ fun SourceManagerScreen(
                         contentDescription = null
                     )
                 },
-                text = { Text(text = "Add JSON Source") },
+                text = { Text(text = "Add Source") },
                 modifier = Modifier.testTag("source_add_custom_button")
             )
         }
     ) { innerPadding ->
         AnimatedContent(
             targetState = loadState,
+            contentKey = { it::class },
+            transitionSpec = { com.mangaflow.app.presentation.navigation.NavigationTransitions.smoothContentTransitionSpec() },
             label = "source_manager_state_transition",
             modifier = Modifier
                 .fillMaxSize()
@@ -362,9 +387,10 @@ fun SourceManagerScreen(
                                     icon = Icons.Outlined.Dns,
                                     title = stringResource(R.string.source_manager_empty_title),
                                     description = stringResource(R.string.source_manager_empty_subtitle),
-                                    primaryActionLabel = "Add Authorized JSON Source",
+                                    primaryActionLabel = "Add Source",
                                     onPrimaryAction = {
                                         editingSourceId = null
+                                        presetConnectorTypeName = null
                                         onResetConnectionTest()
                                         onResetSaveState()
                                         showEditorDialog = true
@@ -384,10 +410,58 @@ fun SourceManagerScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
+                                item(key = "__quick_setup__") {
+                                    QuickSetupSourcesSection(
+                                        showMangaDexOneTap = !hasMangaDexInstalled,
+                                        onInstallMangaDexOneTap = {
+                                            val md = com.mangaflow.app.data.source.DefaultSourceBootstrapper.defaultMangaDexRequest()
+                                            val draft = RemoteSourceFormDraft(
+                                                sourceId = md.sourceId,
+                                                name = md.name,
+                                                baseUrl = md.baseUrl,
+                                                connectorType = md.connectorType,
+                                                languageCode = md.languageCode,
+                                                allowLocalCleartextHttp = md.allowLocalCleartextHttp,
+                                                timeoutMillis = md.timeoutMillis,
+                                                maxPageSize = md.maxPageSize,
+                                                connectorConfigJson = md.connectorConfigJson,
+                                                useWebViewCookies = md.useWebViewCookies
+                                            )
+                                            if (onSaveRemoteSource != null) {
+                                                onSaveRemoteSource(draft, false)
+                                            } else {
+                                                onAddCustomJsonSource(
+                                                    draft.sourceId,
+                                                    draft.name,
+                                                    draft.baseUrl,
+                                                    draft.languageCode,
+                                                    draft.allowLocalCleartextHttp
+                                                )
+                                            }
+                                        },
+                                        onSelectTemplate = { templateType ->
+                                            editingSourceId = null
+                                            presetConnectorTypeName = templateType.name
+                                            onResetConnectionTest()
+                                            onResetSaveState()
+                                            showEditorDialog = true
+                                        }
+                                    )
+                                }
+
                                 items(ui.entries, key = { it.metadata.sourceId }) { entry ->
                                     val isChecking = entry.metadata.sourceId in ui.checkingSourceIds
                                     val sourceUrl = entry.configuration.baseUrlOverride?.takeIf { it.isNotBlank() }
                                         ?: entry.metadata.baseUrl
+                                    val isLocal = entry.metadata.isBuiltIn ||
+                                        entry.metadata.sourceId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)
+                                    val browseAction: (() -> Unit)? = when {
+                                        isLocal && onOpenLibrary != null -> onOpenLibrary
+                                        !isLocal && entry.configuration.isEnabled && onBrowseSource != null -> {
+                                            { onBrowseSource(entry.metadata.sourceId) }
+                                        }
+                                        else -> null
+                                    }
                                     SourceCatalogEntryCard(
                                         entry = entry,
                                         isChecking = isChecking,
@@ -397,8 +471,10 @@ fun SourceManagerScreen(
                                         onCheckStatus = {
                                             onCheckStatus(entry.metadata.sourceId)
                                         },
+                                        onBrowseCatalog = browseAction,
                                         onEditSource = {
                                             editingSourceId = entry.metadata.sourceId
+                                            presetConnectorTypeName = null
                                             onResetConnectionTest()
                                             onResetSaveState()
                                             showEditorDialog = true
@@ -436,6 +512,92 @@ fun SourceManagerScreen(
     }
 }
 
+@Composable
+private fun QuickSetupSourcesSection(
+    showMangaDexOneTap: Boolean,
+    onInstallMangaDexOneTap: () -> Unit,
+    onSelectTemplate: (com.mangaflow.app.domain.model.SourceConnectorType) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("source_quick_setup_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Quick Setup",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Tap a preset to add a source quickly — tap any installed source below to browse its catalog.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (showMangaDexOneTap) {
+                FilledTonalButton(
+                    onClick = onInstallMangaDexOneTap,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("source_quick_add_mangadex")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "MangaDex (1-Tap)")
+                }
+            }
+            OutlinedButton(
+                onClick = { onSelectTemplate(com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("source_quick_add_html")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Language,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Website HTML")
+            }
+            OutlinedButton(
+                onClick = { onSelectTemplate(com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("source_quick_add_opds")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Dns,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Komga / Kavita (OPDS)")
+            }
+            OutlinedButton(
+                onClick = { onSelectTemplate(com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON) },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("source_quick_add_json")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CloudQueue,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = "Custom JSON")
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SourceCatalogEntryCard(
@@ -443,6 +605,7 @@ private fun SourceCatalogEntryCard(
     isChecking: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onCheckStatus: () -> Unit,
+    onBrowseCatalog: (() -> Unit)? = null,
     onEditSource: () -> Unit,
     onDeleteSource: () -> Unit,
     onOpenBrowser: (() -> Unit)? = null,
@@ -479,7 +642,15 @@ private fun SourceCatalogEntryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(
+                            if (onBrowseCatalog != null) {
+                                Modifier.clickable(onClick = onBrowseCatalog)
+                            } else {
+                                Modifier
+                            }
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -640,11 +811,26 @@ private fun SourceCatalogEntryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!isBuiltInLocal) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onBrowseCatalog != null) {
+                        FilledTonalButton(
+                            onClick = onBrowseCatalog,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("source_browse_${metadata.sourceId}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Explore,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(text = if (isBuiltInLocal) "Open Library" else "Browse")
+                        }
+                    }
+                    if (!isBuiltInLocal) {
                         IconButton(
                             onClick = onEditSource,
                             modifier = Modifier.testTag("source_edit_${metadata.sourceId}")
@@ -683,8 +869,6 @@ private fun SourceCatalogEntryCard(
                             }
                         }
                     }
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
                 }
 
                 OutlinedButton(
@@ -767,9 +951,20 @@ private fun SourceHealthBadge(
     }
 }
 
+private fun generateSourceIdSlug(displayName: String): String {
+    val slug = displayName
+        .trim()
+        .lowercase()
+        .replace(Regex("[^a-z0-9]+"), "_")
+        .trim('_')
+    return slug.take(48)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RemoteSourceEditorDialog(
     editingEntry: SourceCatalogEntry?,
+    initialConnectorType: com.mangaflow.app.domain.model.SourceConnectorType? = null,
     existingSourceIds: Set<String> = emptySet(),
     connectionTestState: ConnectionTestState,
     saveState: SaveSourceState = SaveSourceState.Idle,
@@ -783,27 +978,64 @@ private fun RemoteSourceEditorDialog(
     val hasExistingApiKey = editingEntry?.hasApiKey == true
     val isSaving = saveState is SaveSourceState.Saving
 
-    var sourceId by rememberSaveable { mutableStateOf(editingEntry?.metadata?.sourceId ?: "") }
-    var name by rememberSaveable { mutableStateOf(editingEntry?.metadata?.name ?: "") }
-    var baseUrl by rememberSaveable { mutableStateOf(editingEntry?.metadata?.baseUrl ?: "") }
-    var connectorTypeName by rememberSaveable {
+    val resolvedInitialType = editingEntry?.metadata?.connectorType
+        ?: initialConnectorType
+        ?: com.mangaflow.app.domain.model.SourceConnectorType.AUTHORIZED_JSON
+
+    var sourceId by rememberSaveable {
         mutableStateOf(
-            (editingEntry?.metadata?.connectorType
-                ?: com.mangaflow.app.domain.model.SourceConnectorType.AUTHORIZED_JSON).name
+            editingEntry?.metadata?.sourceId
+                ?: if (resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API) "mangadex" else ""
         )
+    }
+    var isSourceIdManuallyEdited by rememberSaveable { mutableStateOf(isEdit) }
+    var name by rememberSaveable {
+        mutableStateOf(
+            editingEntry?.metadata?.name
+                ?: if (resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API) "MangaDex" else ""
+        )
+    }
+    var baseUrl by rememberSaveable {
+        mutableStateOf(
+            editingEntry?.metadata?.baseUrl
+                ?: if (resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API) "https://api.mangadex.org" else ""
+        )
+    }
+    var connectorTypeName by rememberSaveable {
+        mutableStateOf(resolvedInitialType.name)
     }
     var languageCode by rememberSaveable { mutableStateOf(editingEntry?.metadata?.languageCode ?: "en") }
     var allowLocalHttp by rememberSaveable {
-        mutableStateOf(editingEntry?.configuration?.allowLocalCleartextHttp ?: false)
+        mutableStateOf(
+            editingEntry?.configuration?.allowLocalCleartextHttp
+                ?: (resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG)
+        )
     }
     var useWebViewCookies by rememberSaveable {
-        mutableStateOf(editingEntry?.configuration?.useWebViewCookies ?: false)
+        mutableStateOf(
+            editingEntry?.configuration?.useWebViewCookies
+                ?: (resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR)
+        )
     }
     var connectorConfigJson by rememberSaveable {
-        mutableStateOf(editingEntry?.configuration?.connectorConfigJson.orEmpty())
+        mutableStateOf(
+            editingEntry?.configuration?.connectorConfigJson
+                ?: when (resolvedInitialType) {
+                    com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ->
+                        com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
+                    com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON ->
+                        com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
+                    else -> ""
+                }
+        )
     }
+    var showAdvancedSettings by rememberSaveable { mutableStateOf(isEdit) }
     var showAdvancedConfig by rememberSaveable {
-        mutableStateOf(!editingEntry?.configuration?.connectorConfigJson.isNullOrBlank())
+        mutableStateOf(
+            !editingEntry?.configuration?.connectorConfigJson.isNullOrBlank() ||
+                resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ||
+                resolvedInitialType == com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON
+        )
     }
     var timeoutText by rememberSaveable {
         mutableStateOf((editingEntry?.configuration?.timeoutMillis ?: 10_000L).toString())
@@ -824,8 +1056,13 @@ private fun RemoteSourceEditorDialog(
     val isCleartextHttpInput = baseUrl.trim().startsWith("http://", ignoreCase = true)
 
     fun buildValidatedDraftOrError(): Pair<RemoteSourceFormDraft?, String?> {
-        val cleanId = sourceId.trim()
         val cleanName = name.trim()
+        val autoId = if (!isEdit && sourceId.isBlank() && cleanName.isNotEmpty()) {
+            generateSourceIdSlug(cleanName)
+        } else {
+            sourceId.trim()
+        }
+        val cleanId = autoId
         val cleanUrl = baseUrl.trim().trimEnd('/')
         val effectiveAllowLocalHttp = isCleartextHttpInput && allowLocalHttp
 
@@ -833,12 +1070,15 @@ private fun RemoteSourceEditorDialog(
             return null to "Source ID and Name are required"
         }
         if (cleanId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)) {
+            showAdvancedSettings = true
             return null to "'LOCAL' is reserved for built-in Local Storage"
         }
         if (cleanId.any { it.isWhitespace() || it.code < 0x20 } || cleanId.length > 64) {
+            showAdvancedSettings = true
             return null to "Source ID must not contain whitespace and must be <= 64 characters"
         }
         if (!isEdit && existingSourceIds.any { it.equals(cleanId, ignoreCase = true) }) {
+            showAdvancedSettings = true
             return null to "Source ID '$cleanId' already exists. Edit the existing source or use a different ID."
         }
         val urlValidation = UrlSecurityPolicy.validateRemoteEndpointUrl(
@@ -850,6 +1090,7 @@ private fun RemoteSourceEditorDialog(
         }
         val authValidation = UrlSecurityPolicy.validateAuthorizationHeaderInput(apiKeyInput)
         if (authValidation is AppResult.Error) {
+            showAdvancedSettings = true
             return null to authValidation.message
         }
         val effectiveConfigJson = when (
@@ -858,7 +1099,11 @@ private fun RemoteSourceEditorDialog(
                 rawJson = connectorConfigJson
             )
         ) {
-            is AppResult.Error -> return null to configValidation.message
+            is AppResult.Error -> {
+                showAdvancedSettings = true
+                showAdvancedConfig = true
+                return null to configValidation.message
+            }
             is AppResult.Success -> configValidation.data
         }
         val effectiveUseWebViewCookies = when (selectedConnectorType) {
@@ -869,10 +1114,12 @@ private fun RemoteSourceEditorDialog(
         }
         val parsedTimeout = timeoutText.trim().toLongOrNull()
         if (parsedTimeout == null || parsedTimeout !in 1_000L..60_000L) {
+            showAdvancedSettings = true
             return null to "Timeout must be between 1000 and 60000 ms"
         }
         val parsedPageSize = pageSizeText.trim().toIntOrNull()
         if (parsedPageSize == null || parsedPageSize !in 1..100) {
+            showAdvancedSettings = true
             return null to "Max page size must be between 1 and 100"
         }
 
@@ -893,12 +1140,34 @@ private fun RemoteSourceEditorDialog(
         ) to null
     }
 
+    val connectorGuideText = when (selectedConnectorType) {
+        com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API ->
+            "Official MangaDex API v5 — pre-filled and ready to browse popular & latest manga right away."
+        com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG ->
+            "Connect Komga, Kavita, or LANraragi using your OPDS feed URL (e.g. http://192.168.1.10:25600/opds/v1.2/catalog)."
+        com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ->
+            "Enter the website's homepage URL (e.g. https://example.org). Opening the source loads its homepage; searches use {baseUrl}/search?q={query}."
+        com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON ->
+            "Connect a custom JSON feed by setting its Base URL and adjusting field paths in Advanced Settings."
+        else ->
+            "Enter your source name and HTTPS server URL, then tap Test Connection or Register."
+    }
+
+    val urlPlaceholder = when (selectedConnectorType) {
+        com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API -> "https://api.mangadex.org"
+        com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG -> "http://192.168.1.10:25600/opds/v1.2/catalog"
+        com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR -> "https://example-manga.org"
+        else -> "https://api.example.org"
+    }
+
     AlertDialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp)
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 20.dp, vertical = 20.dp)
             .widthIn(max = 420.dp)
             .testTag("source_add_dialog"),
         title = {
@@ -914,438 +1183,487 @@ private fun RemoteSourceEditorDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = if (isEdit) {
-                            "Update connector endpoint, selector config, cookie sharing, or API credentials."
-                        } else {
-                            "Connect MangaDex, an OPDS server (Komga/Kavita), Custom JSON, or an HTML CSS Selector site."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Text(
                         text = "Connector Type",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                    listOf(
-                        com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API,
-                        com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG,
-                        com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR,
-                        com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON,
-                        com.mangaflow.app.domain.model.SourceConnectorType.AUTHORIZED_JSON
-                    ).forEach { typeOption ->
-                        val selected = selectedConnectorType == typeOption
-                        androidx.compose.material3.FilterChip(
-                            selected = selected,
-                            enabled = !isEdit && !isSaving,
-                            onClick = {
-                                if (!isEdit && typeOption != selectedConnectorType) {
-                                    val previousType = selectedConnectorType
-                                    connectorTypeName = typeOption.name
-                                    validationError = null
-                                    onResetConnectionTest()
-                                    onResetSaveState()
-
-                                    if (previousType == com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API) {
-                                        if (sourceId.trim() == "mangadex") sourceId = ""
-                                        if (name.trim() == "MangaDex") name = ""
-                                        if (baseUrl.trim() == "https://api.mangadex.org") baseUrl = ""
-                                    }
-
-                                    when (typeOption) {
-                                        com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API -> {
-                                            if (sourceId.isBlank()) sourceId = "mangadex"
-                                            if (name.isBlank()) name = "MangaDex"
-                                            if (baseUrl.isBlank()) {
-                                                baseUrl = "https://api.mangadex.org"
-                                                allowLocalHttp = false
-                                            }
-                                            connectorConfigJson = ""
-                                            showAdvancedConfig = false
-                                            useWebViewCookies = false
-                                        }
-                                        com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR -> {
-                                            connectorConfigJson = com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
-                                            showAdvancedConfig = true
-                                            useWebViewCookies = true
-                                        }
-                                        com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON -> {
-                                            connectorConfigJson = com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
-                                            showAdvancedConfig = true
-                                            useWebViewCookies = false
-                                        }
-                                        else -> {
-                                            connectorConfigJson = ""
-                                            showAdvancedConfig = false
-                                            useWebViewCookies = false
-                                        }
-                                    }
-                                }
-                            },
-                            label = { Text(text = typeOption.displayName) },
-                            modifier = Modifier.testTag("source_type_chip_${typeOption.name.lowercase()}")
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = sourceId,
-                    onValueChange = {
-                        if (!isEdit) {
-                            sourceId = it
-                            validationError = null
-                            onResetSaveState()
-                        }
-                    },
-                    enabled = !isEdit && !isSaving,
-                    label = { Text(text = "Source ID (e.g. mangadex, komga)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("source_add_id_input")
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        validationError = null
-                        onResetSaveState()
-                    },
-                    enabled = !isSaving,
-                    label = { Text(text = "Display Name") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("source_add_name_input")
-                )
-
-                if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ||
-                    selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON ||
-                    selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Checkbox(
-                            checked = useWebViewCookies,
-                            onCheckedChange = {
-                                useWebViewCookies = it
-                                onResetSaveState()
-                            },
-                            enabled = !isSaving,
-                            modifier = Modifier.testTag("source_add_use_cookies_checkbox")
-                        )
-                        Text(
-                            text = "Forward In-App Browser session cookies (same-origin)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ||
-                    selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON
-                ) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        TextButton(
-                            onClick = { showAdvancedConfig = !showAdvancedConfig },
-                            modifier = Modifier.testTag("source_add_advanced_config_toggle")
-                        ) {
-                            Text(
-                                text = if (showAdvancedConfig) {
-                                    "Hide Preset JSON Config"
-                                } else {
-                                    "Edit Preset JSON Config"
-                                }
+                        listOf(
+                            com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API,
+                            com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG,
+                            com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR,
+                            com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON,
+                            com.mangaflow.app.domain.model.SourceConnectorType.AUTHORIZED_JSON
+                        ).forEach { typeOption ->
+                            val selected = selectedConnectorType == typeOption
+                            androidx.compose.material3.FilterChip(
+                                selected = selected,
+                                enabled = !isEdit && !isSaving,
+                                onClick = {
+                                    if (!isEdit && typeOption != selectedConnectorType) {
+                                        val previousType = selectedConnectorType
+                                        connectorTypeName = typeOption.name
+                                        validationError = null
+                                        onResetConnectionTest()
+                                        onResetSaveState()
+
+                                        if (previousType == com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API) {
+                                            if (sourceId.trim() == "mangadex") {
+                                                sourceId = ""
+                                                isSourceIdManuallyEdited = false
+                                            }
+                                            if (name.trim() == "MangaDex") name = ""
+                                            if (baseUrl.trim() == "https://api.mangadex.org") baseUrl = ""
+                                        }
+
+                                        when (typeOption) {
+                                            com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API -> {
+                                                if (sourceId.isBlank()) sourceId = "mangadex"
+                                                if (name.isBlank()) name = "MangaDex"
+                                                if (baseUrl.isBlank()) {
+                                                    baseUrl = "https://api.mangadex.org"
+                                                    allowLocalHttp = false
+                                                }
+                                                connectorConfigJson = ""
+                                                showAdvancedConfig = false
+                                                useWebViewCookies = false
+                                            }
+                                            com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR -> {
+                                                connectorConfigJson = com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
+                                                showAdvancedConfig = true
+                                                useWebViewCookies = true
+                                            }
+                                            com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON -> {
+                                                connectorConfigJson = com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
+                                                showAdvancedConfig = true
+                                                useWebViewCookies = false
+                                            }
+                                            else -> {
+                                                connectorConfigJson = ""
+                                                showAdvancedConfig = false
+                                                useWebViewCookies = false
+                                            }
+                                        }
+                                    }
+                                },
+                                label = { Text(text = typeOption.displayName) },
+                                modifier = Modifier.testTag("source_type_chip_${typeOption.name.lowercase()}")
                             )
                         }
-                        TextButton(
-                            onClick = {
-                                connectorConfigJson = when (selectedConnectorType) {
-                                    com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ->
-                                        com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
-                                    com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON ->
-                                        com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
-                                    else -> ""
-                                }
-                                showAdvancedConfig = true
-                                validationError = null
-                                onResetSaveState()
-                            },
-                            enabled = !isSaving,
-                            modifier = Modifier.testTag("source_add_load_preset_button")
+                    }
+
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = connectorGuideText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { updated ->
+                            name = updated
+                            if (!isEdit && !isSourceIdManuallyEdited) {
+                                sourceId = generateSourceIdSlug(updated)
+                            }
+                            validationError = null
+                            onResetSaveState()
+                        },
+                        enabled = !isSaving,
+                        label = { Text(text = "Display Name") },
+                        placeholder = { Text(text = "e.g. My Komga, MangaSite") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("source_add_name_input")
+                    )
+
+                    OutlinedTextField(
+                        value = baseUrl,
+                        onValueChange = {
+                            baseUrl = it
+                            validationError = null
+                            onResetSaveState()
+                        },
+                        enabled = !isSaving,
+                        label = { Text(text = "Base URL (https://...)") },
+                        placeholder = { Text(text = urlPlaceholder) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("source_add_url_input")
+                    )
+
+                    if (isCleartextHttpInput) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(text = "Default Preset")
+                            Checkbox(
+                                checked = allowLocalHttp,
+                                onCheckedChange = {
+                                    allowLocalHttp = it
+                                    validationError = null
+                                    onResetSaveState()
+                                },
+                                enabled = !isSaving,
+                                modifier = Modifier.testTag("source_add_allow_local_http_checkbox")
+                            )
+                            Text(
+                                text = "Allow local HTTP (localhost/LAN only; sends auth/cookies only on opted-in local network)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
-                    if (showAdvancedConfig) {
+                    if (isCleartextHttpInput &&
+                        (apiKeyInput.isNotBlank() || (isEdit && hasExistingApiKey && !clearSavedApiKey))
+                    ) {
+                        Text(
+                            text = if (allowLocalHttp) {
+                                "LAN notice: Credentials and browser cookies will be transmitted over HTTP to your opted-in local/LAN host only."
+                            } else {
+                                "Security notice: Enable local HTTP opt-in to send credentials or requests to this local/LAN HTTP URL."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag("source_dialog_http_auth_warning")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val (draft, err) = buildValidatedDraftOrError()
+                                if (err != null || draft == null) {
+                                    validationError = err
+                                } else {
+                                    validationError = null
+                                    onTestConnection(draft)
+                                }
+                            },
+                            enabled = !isSaving && connectionTestState !is ConnectionTestState.Testing,
+                            modifier = Modifier.testTag("source_dialog_test_connection_button")
+                        ) {
+                            if (connectionTestState is ConnectionTestState.Testing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(text = "Testing…")
+                            } else {
+                                Text(text = "Test Connection")
+                            }
+                        }
+
+                        if (connectionTestState is ConnectionTestState.Completed) {
+                            val res = connectionTestState.status
+                            val statusText = if (res.latencyMillis != null && res.isOperational) {
+                                "${res.state.name} (${res.latencyMillis}ms)"
+                            } else {
+                                "${res.state.name}: ${res.message}"
+                            }
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (res.isOperational) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("source_dialog_test_result")
+                            )
+                        }
+                    }
+
+                    // Collapsible Advanced Settings keeping novice flow clean while preserving full power controls
+                    TextButton(
+                        onClick = { showAdvancedSettings = !showAdvancedSettings },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("source_add_advanced_settings_toggle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showAdvancedSettings) {
+                                "Hide Advanced Settings"
+                            } else {
+                                "Advanced Settings (Optional)"
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = if (showAdvancedSettings) {
+                                Icons.Outlined.ExpandLess
+                            } else {
+                                Icons.Outlined.ExpandMore
+                            },
+                            contentDescription = null
+                        )
+                    }
+
+                    if (showAdvancedSettings) {
                         OutlinedTextField(
-                            value = connectorConfigJson,
+                            value = sourceId,
                             onValueChange = {
-                                connectorConfigJson = it
+                                if (!isEdit) {
+                                    sourceId = it
+                                    isSourceIdManuallyEdited = it.isNotBlank()
+                                    validationError = null
+                                    onResetSaveState()
+                                }
+                            },
+                            enabled = !isEdit && !isSaving,
+                            label = { Text(text = "Source ID (auto-filled from Name)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("source_add_id_input")
+                        )
+
+                        OutlinedTextField(
+                            value = languageCode,
+                            onValueChange = {
+                                languageCode = it
+                                onResetSaveState()
+                            },
+                            enabled = !isSaving,
+                            label = { Text(text = "Language Code (e.g. en)") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("source_add_lang_input")
+                        )
+
+                        if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ||
+                            selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON ||
+                            selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Checkbox(
+                                    checked = useWebViewCookies,
+                                    onCheckedChange = {
+                                        useWebViewCookies = it
+                                        onResetSaveState()
+                                    },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.testTag("source_add_use_cookies_checkbox")
+                                )
+                                Text(
+                                    text = "Forward In-App Browser session cookies (same-origin)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ||
+                            selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = { showAdvancedConfig = !showAdvancedConfig },
+                                    modifier = Modifier.testTag("source_add_advanced_config_toggle")
+                                ) {
+                                    Text(
+                                        text = if (showAdvancedConfig) {
+                                            "Hide Preset JSON Config"
+                                        } else {
+                                            "Edit Preset JSON Config"
+                                        }
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        connectorConfigJson = when (selectedConnectorType) {
+                                            com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR ->
+                                                com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
+                                            com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON ->
+                                                com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
+                                            else -> ""
+                                        }
+                                        showAdvancedConfig = true
+                                        validationError = null
+                                        onResetSaveState()
+                                    },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.testTag("source_add_load_preset_button")
+                                ) {
+                                    Text(text = "Default Preset")
+                                }
+                            }
+
+                            if (showAdvancedConfig) {
+                                OutlinedTextField(
+                                    value = connectorConfigJson,
+                                    onValueChange = {
+                                        connectorConfigJson = it
+                                        validationError = null
+                                        onResetSaveState()
+                                    },
+                                    enabled = !isSaving,
+                                    label = {
+                                        Text(
+                                            text = if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR) {
+                                                "HTML CSS Selector Config (JSON)"
+                                            } else {
+                                                "Custom JSON Mapping Config"
+                                            }
+                                        )
+                                    },
+                                    minLines = 3,
+                                    maxLines = 6,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("source_add_config_json_input")
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = apiKeyInput,
+                            onValueChange = {
+                                apiKeyInput = it
+                                if (it.isNotBlank()) {
+                                    clearSavedApiKey = false
+                                }
                                 validationError = null
                                 onResetSaveState()
                             },
                             enabled = !isSaving,
                             label = {
                                 Text(
-                                    text = if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR) {
-                                        "HTML CSS Selector Config (JSON)"
+                                    text = if (isEdit && hasExistingApiKey) {
+                                        "New API Key (leave blank to keep saved)"
                                     } else {
-                                        "Custom JSON Mapping Config"
+                                        "API Key / Authorization Token (optional)"
                                     }
                                 )
                             },
-                            minLines = 3,
-                            maxLines = 6,
+                            supportingText = {
+                                Text(
+                                    text = "Plain token auto-prefixes Bearer; explicit schemes (e.g. Basic ...) are kept as-is."
+                                )
+                            },
+                            singleLine = true,
+                            visualTransformation = if (showApiKey) {
+                                VisualTransformation.None
+                            } else {
+                                PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showApiKey = !showApiKey },
+                                    modifier = Modifier.testTag("source_add_api_key_toggle")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showApiKey) {
+                                            Icons.Outlined.VisibilityOff
+                                        } else {
+                                            Icons.Outlined.Visibility
+                                        },
+                                        contentDescription = if (showApiKey) "Hide API key" else "Show API key"
+                                    )
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("source_add_config_json_input")
+                                .testTag("source_add_api_key_input")
                         )
-                    }
-                }
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = {
-                        baseUrl = it
-                        validationError = null
-                        onResetSaveState()
-                    },
-                    enabled = !isSaving,
-                    label = { Text(text = "Base URL (https://...)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("source_add_url_input")
-                )
-                if (isCleartextHttpInput) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Checkbox(
-                            checked = allowLocalHttp,
-                            onCheckedChange = {
-                                allowLocalHttp = it
-                                validationError = null
-                                onResetSaveState()
-                            },
-                            enabled = !isSaving,
-                            modifier = Modifier.testTag("source_add_allow_local_http_checkbox")
-                        )
-                        Text(
-                            text = "Allow local HTTP (localhost/LAN only; sends auth/cookies only on opted-in local network)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = languageCode,
-                    onValueChange = {
-                        languageCode = it
-                        onResetSaveState()
-                    },
-                    enabled = !isSaving,
-                    label = { Text(text = "Language Code (e.g. en)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("source_add_lang_input")
-                )
-                OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = {
-                        apiKeyInput = it
-                        if (it.isNotBlank()) {
-                            clearSavedApiKey = false
-                        }
-                        validationError = null
-                        onResetSaveState()
-                    },
-                    enabled = !isSaving,
-                    label = {
-                        Text(
-                            text = if (isEdit && hasExistingApiKey) {
-                                "New API Key (leave blank to keep saved)"
-                            } else {
-                                "API Key / Authorization Token (optional)"
+
+                        if (isEdit && hasExistingApiKey) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Checkbox(
+                                    checked = clearSavedApiKey,
+                                    onCheckedChange = { checked ->
+                                        clearSavedApiKey = checked
+                                        if (checked) {
+                                            apiKeyInput = ""
+                                        }
+                                        onResetSaveState()
+                                    },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.testTag("source_edit_clear_api_key_checkbox")
+                                )
+                                Text(
+                                    text = "Clear saved API key",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                        )
-                    },
-                    supportingText = {
-                        Text(
-                            text = "Plain token auto-prefixes Bearer; explicit schemes (e.g. Basic ...) are kept as-is."
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation = if (showApiKey) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { showApiKey = !showApiKey },
-                            modifier = Modifier.testTag("source_add_api_key_toggle")
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                imageVector = if (showApiKey) {
-                                    Icons.Outlined.VisibilityOff
-                                } else {
-                                    Icons.Outlined.Visibility
+                            OutlinedTextField(
+                                value = timeoutText,
+                                onValueChange = {
+                                    timeoutText = it
+                                    validationError = null
+                                    onResetSaveState()
                                 },
-                                contentDescription = if (showApiKey) "Hide API key" else "Show API key"
+                                enabled = !isSaving,
+                                label = { Text(text = "Timeout (ms)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("source_add_timeout_input")
+                            )
+                            OutlinedTextField(
+                                value = pageSizeText,
+                                onValueChange = {
+                                    pageSizeText = it
+                                    validationError = null
+                                    onResetSaveState()
+                                },
+                                enabled = !isSaving,
+                                label = { Text(text = "Page Size") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("source_add_page_size_input")
                             )
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("source_add_api_key_input")
-                )
-
-                if (isEdit && hasExistingApiKey) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Checkbox(
-                            checked = clearSavedApiKey,
-                            onCheckedChange = { checked ->
-                                clearSavedApiKey = checked
-                                if (checked) {
-                                    apiKeyInput = ""
-                                }
-                                onResetSaveState()
-                            },
-                            enabled = !isSaving,
-                            modifier = Modifier.testTag("source_edit_clear_api_key_checkbox")
-                        )
-                        Text(
-                            text = "Clear saved API key",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                }
-
-                if (isCleartextHttpInput &&
-                    (apiKeyInput.isNotBlank() || (isEdit && hasExistingApiKey && !clearSavedApiKey))
-                ) {
-                    Text(
-                        text = if (allowLocalHttp) {
-                            "LAN notice: Credentials and browser cookies will be transmitted over HTTP to your opted-in local/LAN host only."
-                        } else {
-                            "Security notice: Enable local HTTP opt-in to send credentials or requests to this local/LAN HTTP URL."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.testTag("source_dialog_http_auth_warning")
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = timeoutText,
-                        onValueChange = {
-                            timeoutText = it
-                            validationError = null
-                            onResetSaveState()
-                        },
-                        enabled = !isSaving,
-                        label = { Text(text = "Timeout (ms)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("source_add_timeout_input")
-                    )
-                    OutlinedTextField(
-                        value = pageSizeText,
-                        onValueChange = {
-                            pageSizeText = it
-                            validationError = null
-                            onResetSaveState()
-                        },
-                        enabled = !isSaving,
-                        label = { Text(text = "Page Size") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("source_add_page_size_input")
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val (draft, err) = buildValidatedDraftOrError()
-                            if (err != null || draft == null) {
-                                validationError = err
-                            } else {
-                                validationError = null
-                                onTestConnection(draft)
-                            }
-                        },
-                        enabled = !isSaving && connectionTestState !is ConnectionTestState.Testing,
-                        modifier = Modifier.testTag("source_dialog_test_connection_button")
-                    ) {
-                        if (connectionTestState is ConnectionTestState.Testing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(text = "Testing…")
-                        } else {
-                            Text(text = "Test Connection")
-                        }
-                    }
-
-                    if (connectionTestState is ConnectionTestState.Completed) {
-                        val res = connectionTestState.status
-                        val statusText = if (res.latencyMillis != null && res.isOperational) {
-                            "${res.state.name} (${res.latencyMillis}ms)"
-                        } else {
-                            "${res.state.name}: ${res.message}"
-                        }
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (res.isOperational) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.error
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("source_dialog_test_result")
-                        )
-                    }
-                }
-
                 }
 
                 val displayedError = validationError ?: (saveState as? SaveSourceState.Error)?.message

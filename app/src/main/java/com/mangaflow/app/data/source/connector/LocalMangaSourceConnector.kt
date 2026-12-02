@@ -210,6 +210,7 @@ class LocalMangaSourceConnector(
                         val descriptor = when (source) {
                             is ReaderPageSource.DirectUri -> source.uri
                             is ReaderPageSource.CbzEntry -> "${source.archiveUri}#${source.entryPath}"
+                            is ReaderPageSource.PdfPage -> "${source.pdfUri}#page=${source.pageIndex}"
                         }
                         CatalogPage(index = idx, imageUrlOrUri = descriptor)
                     }

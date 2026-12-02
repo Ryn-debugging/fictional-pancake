@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
@@ -497,9 +498,11 @@ class Phase11SourceManagerPersistenceUiTest {
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 composeRule.onAllNodesWithTag("source_add_dialog").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("source_add_name_input").performScrollTo().performTextInput("Custom Catalog")
+            composeRule.onNodeWithTag("source_add_url_input").performScrollTo().performTextInput("https://custom.example.org/api")
+            composeRule.onNodeWithTag("source_add_advanced_settings_toggle").performScrollTo().performClick()
+            composeRule.onNodeWithTag("source_add_id_input").performScrollTo().performTextClearance()
             composeRule.onNodeWithTag("source_add_id_input").performTextInput("CUSTOM_API")
-            composeRule.onNodeWithTag("source_add_name_input").performTextInput("Custom Catalog")
-            composeRule.onNodeWithTag("source_add_url_input").performTextInput("https://custom.example.org/api")
             composeRule.onNodeWithTag("source_add_api_key_input").performScrollTo()
             composeRule.onNodeWithTag("source_add_api_key_input").performTextInput("tok_live_99")
 
@@ -513,8 +516,10 @@ class Phase11SourceManagerPersistenceUiTest {
 
             composeRule.onNodeWithTag("source_add_confirm_button").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodesWithTag("source_card_CUSTOM_API").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithTag("source_add_dialog").fetchSemanticsNodes().isEmpty() &&
+                    composeRule.onAllNodesWithTag("source_card_CUSTOM_API").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("source_manager_list").performScrollToKey("CUSTOM_API")
             composeRule.onNodeWithTag("source_api_key_badge_CUSTOM_API").assertIsDisplayed()
 
             // 2. Edit source: ID is locked, rename display name, and clear saved API key
@@ -532,6 +537,7 @@ class Phase11SourceManagerPersistenceUiTest {
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 composeRule.onAllNodesWithText("Custom Catalog Updated").fetchSemanticsNodes().isNotEmpty()
             }
+            composeRule.onNodeWithTag("source_manager_list").performScrollToKey("CUSTOM_API")
             composeRule.onNodeWithTag("source_api_key_badge_CUSTOM_API").assertDoesNotExist()
 
             // 3. Seed saved library manga under CUSTOM_API -> Delete offers Disconnect & Keep Offline
@@ -545,6 +551,7 @@ class Phase11SourceManagerPersistenceUiTest {
                     )
                 )
             }
+            composeRule.onNodeWithTag("source_manager_list").performScrollToKey("CUSTOM_API")
             composeRule.onNodeWithTag("source_delete_CUSTOM_API").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 composeRule.onAllNodesWithTag("source_delete_dialog").fetchSemanticsNodes().isNotEmpty()

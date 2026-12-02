@@ -128,4 +128,9 @@ class RoomMangaRepository(
             mangaDao.deleteById(mangaId)
         }
     }
+
+    override suspend fun purgeStaleBrowseCache(cutoffMillis: Long): Int =
+        withContext(dispatchers.io) {
+            mangaDao.purgeStaleBrowseCache(cutoffMillis)
+        }
 }

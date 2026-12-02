@@ -284,17 +284,14 @@ class LocalImportIntegrationTest {
     }
 
     @Test
-    fun `imports standalone JPG, PNG, and WEBP image documents`() = runTest {
+    fun `rejects standalone image documents in file picker while guiding user to CBZ ZIP PDF or folder`() = runTest {
         val standaloneFile = File(tempFolder.root, "Illustration_Cover.jpg")
         writeTestImage(standaloneFile, Bitmap.CompressFormat.JPEG)
 
         val result = container.localImportRepository.importDocuments(listOf(Uri.fromFile(standaloneFile)))
-        assertTrue(result is AppResult.Success)
-
-        val manga = container.mangaRepository.observeLibraryManga().first().single()
-        assertEquals("Illustration Cover", manga.title)
-        assertEquals("JPG", manga.formatLabel)
-        assertEquals(1, manga.totalChapters)
+        assertTrue(result is AppResult.Error)
+        assertTrue((result as AppResult.Error).message.contains("CBZ, ZIP, PDF"))
+        assertTrue(container.mangaRepository.observeLibraryManga().first().isEmpty())
     }
 
     @Test
