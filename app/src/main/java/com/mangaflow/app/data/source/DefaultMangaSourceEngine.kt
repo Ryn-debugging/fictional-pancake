@@ -37,7 +37,9 @@ import com.mangaflow.app.domain.source.SourceHealthState
 import com.mangaflow.app.domain.source.SourceMetadata
 import com.mangaflow.app.domain.source.SourceSearchOutcome
 import com.mangaflow.app.domain.source.SourceSearchQuery
+import com.mangaflow.app.domain.source.sourceErrorOrNull
 import com.mangaflow.app.domain.source.toAppError
+import com.mangaflow.app.domain.source.toHealthState
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -151,10 +153,19 @@ class DefaultMangaSourceEngine(
                     val resolvedEnabled = existing?.isEnabled ?: currentConfig?.isEnabled ?: true
                     val effectiveConfig = (currentConfig ?: SourceConfiguration(sourceId = sourceId)).copy(
                         isEnabled = resolvedEnabled,
-                        timeoutMillis = currentConfig?.timeoutMillis ?: existing?.timeoutMillis ?: 10_000L,
-                        maxPageSize = currentConfig?.maxPageSize ?: existing?.maxPageSize ?: 20,
-                        allowLocalCleartextHttp = currentConfig?.allowLocalCleartextHttp
-                            ?: existing?.allowLocalCleartextHttp
+                        timeoutMillis = existing?.timeoutMillis?.coerceAtLeast(1L)
+                            ?: currentConfig?.timeoutMillis
+                            ?: 10_000L,
+                        maxPageSize = existing?.maxPageSize?.coerceIn(1, 100)
+                            ?: currentConfig?.maxPageSize
+                            ?: 20,
+                        allowLocalCleartextHttp = existing?.allowLocalCleartextHttp
+                            ?: currentConfig?.allowLocalCleartextHttp
+                            ?: false,
+                        connectorConfigJson = existing?.connectorConfigJson
+                            ?: currentConfig?.connectorConfigJson,
+                        useWebViewCookies = existing?.useWebViewCookies
+                            ?: currentConfig?.useWebViewCookies
                             ?: false
                     )
                     configurations[sourceId] = effectiveConfig
@@ -169,7 +180,9 @@ class DefaultMangaSourceEngine(
                             allowLocalCleartextHttp = effectiveConfig.allowLocalCleartextHttp,
                             timeoutMillis = effectiveConfig.timeoutMillis,
                             maxPageSize = effectiveConfig.maxPageSize,
-                            isArchived = false
+                            isArchived = false,
+                            connectorConfigJson = effectiveConfig.connectorConfigJson,
+                            useWebViewCookies = effectiveConfig.useWebViewCookies
                         )
                     )
                 }
@@ -282,6 +295,15 @@ class DefaultMangaSourceEngine(
                 is AppResult.Error -> return@withContext authValidation
                 is AppResult.Success -> authValidation.data
             }
+            val normalizedConfigJson = when (
+                val configValidation = com.mangaflow.app.domain.source.ConnectorConfigValidator.validate(
+                    connectorType = request.connectorType,
+                    rawJson = request.connectorConfigJson
+                )
+            ) {
+                is AppResult.Error -> return@withContext configValidation
+                is AppResult.Success -> configValidation.data
+            }
 
             val transport = httpTransport
                 ?: return@withContext AppResult.Error("HTTP transport is not configured")
@@ -293,22 +315,49 @@ class DefaultMangaSourceEngine(
             syncMutex.withLock {
                 sourceRepository.ensureLocalSourceRegistered()
                 val existingDb = sourceRepository.getSourceById(cleanId)
+                val hasActiveDuplicate = if (!request.allowOverwrite) {
+                    (existingDb != null && !existingDb.isArchived) ||
+                        connectors.keys.any { it.equals(cleanId, ignoreCase = true) } ||
+                        sourceRepository.getAllSources().any {
+                            !it.isArchived && it.sourceId.equals(cleanId, ignoreCase = true)
+                        }
+                } else {
+                    false
+                }
+                if (hasActiveDuplicate) {
+                    return@withContext AppResult.Error(
+                        "Source ID '$cleanId' already exists. Edit the existing source or choose a different ID."
+                    )
+                }
 
+                val isUpdatingActiveExisting = existingDb != null && !existingDb.isArchived
                 val resolvedApiKey: String? = when {
                     request.clearApiKey -> {
-                        credentialStore?.removeApiKey(cleanId)
+                        val removeResult = runCatching { credentialStore?.removeApiKey(cleanId) }
+                        if (removeResult.isFailure) {
+                            val err = removeResult.exceptionOrNull()
+                            return@withContext AppResult.Error(
+                                "Failed to clear saved API key: ${err?.message ?: "credential store error"}"
+                            )
+                        }
                         null
                     }
                     normalizedAuth != null -> {
-                        credentialStore?.saveApiKey(cleanId, normalizedAuth)
+                        val saveResult = runCatching { credentialStore?.saveApiKey(cleanId, normalizedAuth) }
+                        if (saveResult.isFailure) {
+                            val err = saveResult.exceptionOrNull()
+                            return@withContext AppResult.Error(
+                                "Failed to save API key securely: ${err?.message ?: "credential store error"}"
+                            )
+                        }
                         normalizedAuth
                     }
-                    existingDb != null && !request.replaceApiKey -> {
+                    isUpdatingActiveExisting && !request.replaceApiKey -> {
                         runCatching { credentialStore?.getApiKey(cleanId) }.getOrNull()
                             ?.trim()?.takeIf { it.isNotEmpty() }
                             ?: configurations[cleanId]?.apiKeyHeader
                     }
-                    existingDb != null -> {
+                    isUpdatingActiveExisting -> {
                         // Editing existing source with blank input keeps stored token unless clearApiKey is set
                         runCatching { credentialStore?.getApiKey(cleanId) }.getOrNull()
                             ?.trim()?.takeIf { it.isNotEmpty() }
@@ -321,9 +370,6 @@ class DefaultMangaSourceEngine(
                     ?: registrationOrder[cleanId]
                     ?: nextSortOrder.getAndIncrement()
                 val createdAt = existingDb?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis()
-                val normalizedConfigJson = request.connectorConfigJson
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() && it.length <= 16_384 }
                 val persisted = MangaSource(
                     sourceId = cleanId,
                     name = cleanName,
@@ -400,6 +446,20 @@ class DefaultMangaSourceEngine(
                 }
                 is AppResult.Success -> authValidation.data
             }
+            val normalizedConfigJson = when (
+                val configValidation = com.mangaflow.app.domain.source.ConnectorConfigValidator.validate(
+                    connectorType = request.connectorType,
+                    rawJson = request.connectorConfigJson
+                )
+            ) {
+                is AppResult.Error -> {
+                    return@withContext SourceAvailabilityStatus(
+                        state = SourceHealthState.INVALID_RESPONSE,
+                        message = configValidation.message
+                    )
+                }
+                is AppResult.Success -> configValidation.data
+            }
 
             val transport = httpTransport ?: return@withContext SourceAvailabilityStatus(
                 state = SourceHealthState.ERROR,
@@ -430,7 +490,7 @@ class DefaultMangaSourceEngine(
                 maxPageSize = request.maxPageSize.coerceIn(1, 100),
                 apiKeyHeader = effectiveKey,
                 allowLocalCleartextHttp = request.allowLocalCleartextHttp,
-                connectorConfigJson = request.connectorConfigJson?.trim()?.takeIf { it.isNotEmpty() },
+                connectorConfigJson = normalizedConfigJson,
                 useWebViewCookies = request.useWebViewCookies
             )
             tempConnector.checkAvailability(tempConfig)
@@ -595,7 +655,9 @@ class DefaultMangaSourceEngine(
                         isEnabled = persisted.isEnabled,
                         timeoutMillis = persisted.timeoutMillis.coerceAtLeast(1L),
                         maxPageSize = persisted.maxPageSize.coerceIn(1, 100),
-                        allowLocalCleartextHttp = persisted.allowLocalCleartextHttp
+                        allowLocalCleartextHttp = persisted.allowLocalCleartextHttp,
+                        connectorConfigJson = persisted.connectorConfigJson,
+                        useWebViewCookies = persisted.useWebViewCookies
                     )
                 } else {
                     cfg
@@ -608,35 +670,49 @@ class DefaultMangaSourceEngine(
     override suspend fun updateConfiguration(configuration: SourceConfiguration) {
         withContext(dispatchers.io) {
             val normalized = configuration.sourceId.trim()
-            configurations[normalized] = configuration.copy(sourceId = normalized)
+            val normalizedConfigJson = configuration.connectorConfigJson
+                ?.trim()
+                ?.takeIf {
+                    it.isNotEmpty() &&
+                        it.length <= com.mangaflow.app.domain.source.ConnectorConfigValidator.MAX_CONFIG_JSON_LENGTH
+                }
+            val normalizedConfig = configuration.copy(
+                sourceId = normalized,
+                connectorConfigJson = normalizedConfigJson
+            )
+            configurations[normalized] = normalizedConfig
             val connector = connectors[normalized]
             if (connector != null) {
                 val existing = sourceRepository.getSourceById(normalized)
                 if (existing != null) {
                     sourceRepository.upsertSource(
                         existing.copy(
-                            isEnabled = configuration.isEnabled,
-                            allowLocalCleartextHttp = configuration.allowLocalCleartextHttp,
-                            timeoutMillis = configuration.timeoutMillis.coerceAtLeast(1L),
-                            maxPageSize = configuration.maxPageSize.coerceIn(1, 100),
+                            isEnabled = normalizedConfig.isEnabled,
+                            allowLocalCleartextHttp = normalizedConfig.allowLocalCleartextHttp,
+                            timeoutMillis = normalizedConfig.timeoutMillis.coerceAtLeast(1L),
+                            maxPageSize = normalizedConfig.maxPageSize.coerceIn(1, 100),
+                            connectorConfigJson = normalizedConfigJson,
+                            useWebViewCookies = normalizedConfig.useWebViewCookies,
                             isArchived = false
                         )
                     )
                 } else {
                     sourceRepository.upsertSource(
                         connector.metadata.toDomainSource(
-                            isEnabled = configuration.isEnabled,
+                            isEnabled = normalizedConfig.isEnabled,
                             sortOrder = registrationOrder[normalized] ?: 10,
                             createdAt = System.currentTimeMillis(),
-                            allowLocalCleartextHttp = configuration.allowLocalCleartextHttp,
-                            timeoutMillis = configuration.timeoutMillis,
-                            maxPageSize = configuration.maxPageSize,
-                            isArchived = false
+                            allowLocalCleartextHttp = normalizedConfig.allowLocalCleartextHttp,
+                            timeoutMillis = normalizedConfig.timeoutMillis,
+                            maxPageSize = normalizedConfig.maxPageSize,
+                            isArchived = false,
+                            connectorConfigJson = normalizedConfigJson,
+                            useWebViewCookies = normalizedConfig.useWebViewCookies
                         )
                     )
                 }
             }
-            if (!configuration.isEnabled) {
+            if (!normalizedConfig.isEnabled) {
                 availabilityMap[normalized] = SourceAvailabilityStatus(
                     state = SourceHealthState.DISABLED,
                     checkedAtMillis = System.currentTimeMillis(),
@@ -670,7 +746,9 @@ class DefaultMangaSourceEngine(
                             isEnabled = dbSource.isEnabled,
                             timeoutMillis = dbSource.timeoutMillis.coerceAtLeast(1L),
                             maxPageSize = dbSource.maxPageSize.coerceIn(1, 100),
-                            allowLocalCleartextHttp = dbSource.allowLocalCleartextHttp
+                            allowLocalCleartextHttp = dbSource.allowLocalCleartextHttp,
+                            connectorConfigJson = dbSource.connectorConfigJson,
+                            useWebViewCookies = dbSource.useWebViewCookies
                         )
                     } else {
                         cfg
@@ -778,14 +856,20 @@ class DefaultMangaSourceEngine(
         val details = when (
             val detailsResult = connector.getMangaDetails(normalizedMangaKey, config)
         ) {
-            is AppResult.Error -> return@withContext detailsResult
+            is AppResult.Error -> {
+                recordFailureAvailability(normalizedSourceId, detailsResult)
+                return@withContext detailsResult
+            }
             is AppResult.Success -> detailsResult.data
         }
 
         val chapters = when (
             val chaptersResult = connector.getChapterList(normalizedMangaKey, config)
         ) {
-            is AppResult.Error -> return@withContext chaptersResult
+            is AppResult.Error -> {
+                recordFailureAvailability(normalizedSourceId, chaptersResult)
+                return@withContext chaptersResult
+            }
             is AppResult.Success -> chaptersResult.data
         }
 
@@ -796,7 +880,12 @@ class DefaultMangaSourceEngine(
                 connector.metadata.toDomainSource(
                     isEnabled = config.isEnabled,
                     sortOrder = registrationOrder[normalizedSourceId] ?: 10,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp,
+                    timeoutMillis = config.timeoutMillis,
+                    maxPageSize = config.maxPageSize,
+                    connectorConfigJson = config.connectorConfigJson,
+                    useWebViewCookies = config.useWebViewCookies
                 )
             )
         }
@@ -912,14 +1001,31 @@ class DefaultMangaSourceEngine(
                 timeoutMillis = persisted.timeoutMillis.coerceAtLeast(1L),
                 maxPageSize = persisted.maxPageSize.coerceIn(1, 100),
                 allowLocalCleartextHttp = persisted.allowLocalCleartextHttp,
-                connectorConfigJson = persisted.connectorConfigJson ?: inMemory.connectorConfigJson,
-                useWebViewCookies = persisted.useWebViewCookies || inMemory.useWebViewCookies
+                connectorConfigJson = persisted.connectorConfigJson,
+                useWebViewCookies = persisted.useWebViewCookies
             )
         } else {
             inMemory
         }
         configurations[sourceId] = effective
         return effective
+    }
+
+    private fun recordFailureAvailability(sourceId: String, failure: AppResult.Error) {
+        val err = failure.sourceErrorOrNull() ?: return
+        if (
+            err is SourceError.Unauthorized ||
+            err is SourceError.AccessBlocked ||
+            err is SourceError.RateLimited ||
+            err is SourceError.Timeout ||
+            err is SourceError.NetworkError
+        ) {
+            availabilityMap[sourceId] = SourceAvailabilityStatus(
+                state = err.toHealthState(),
+                message = failure.message
+            )
+            bumpVersion()
+        }
     }
 
     private fun bumpVersion() {

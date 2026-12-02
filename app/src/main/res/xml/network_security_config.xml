@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">10.0.2.2</domain>
-    </domain-config>
+    <!--
+        Android network-security-config <domain-config> does not support CIDR/IP prefix ranges
+        (e.g. 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12) used by self-hosted LAN servers
+        such as Komga, Kavita, and LANraragi.
+        Public cleartext HTTP remains strictly blocked in application code by UrlSecurityPolicy,
+        which permits http:// only for explicitly opted-in loopback/LAN hosts.
+    -->
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

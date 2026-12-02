@@ -119,6 +119,7 @@ enum class SourceHealthState {
     TIMEOUT,
     UNAUTHORIZED,
     BLOCKED,
+    RATE_LIMITED,
     INVALID_RESPONSE,
     DISABLED,
     ERROR
@@ -180,6 +181,21 @@ sealed class SourceError {
             reason.ifBlank { "Access blocked by site anti-bot or verification gate" }
     }
 
+    data class RateLimited(
+        val retryAfterSeconds: Long? = null,
+        val reason: String = ""
+    ) : SourceError() {
+        override val defaultMessage: String = buildString {
+            append("HTTP 429: Rate limit exceeded")
+            if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
+                append(". Retry after ${retryAfterSeconds}s")
+            }
+            if (reason.isNotBlank()) {
+                append(" ($reason)")
+            }
+        }
+    }
+
     data class Unknown(val reason: String) : SourceError() {
         override val defaultMessage: String = reason.ifBlank { "Unknown source error" }
     }
@@ -219,6 +235,7 @@ fun SourceError.toHealthState(): SourceHealthState = when (this) {
     is SourceError.NetworkError -> SourceHealthState.OFFLINE
     is SourceError.Unauthorized -> SourceHealthState.UNAUTHORIZED
     is SourceError.AccessBlocked -> SourceHealthState.BLOCKED
+    is SourceError.RateLimited -> SourceHealthState.RATE_LIMITED
     is SourceError.InvalidPayload -> SourceHealthState.INVALID_RESPONSE
     is SourceError.HttpStatusError,
     is SourceError.NotFound,
@@ -323,7 +340,8 @@ data class RemoteSourceSaveRequest(
     val apiKeyInput: String? = null,
     val replaceApiKey: Boolean = true,
     val clearApiKey: Boolean = false,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val allowOverwrite: Boolean = true
 )
 
 /**

@@ -181,7 +181,7 @@ class Phase10SecurityHardeningUnitTest {
     }
 
     @Test
-    fun `UrlConnectionSourceHttpTransport blocks file scheme, enforces local HTTP without auth header, and detects DNS rebinding`() = runTest {
+    fun `UrlConnectionSourceHttpTransport blocks file scheme, restricts local HTTP auth to opted-in same-origin, and detects DNS rebinding`() = runTest {
         val transport = UrlConnectionSourceHttpTransport(dispatchers = testDispatchers)
 
         // 1. file:// on getBytes must throw SecurityException
@@ -190,7 +190,7 @@ class Phase10SecurityHardeningUnitTest {
         val fileError = runCatching { transport.getBytes(fileUri) }.exceptionOrNull()
         assertTrue("Expected SecurityException for file://, got $fileError", fileError is SecurityException)
 
-        // 2. Real embedded local HTTP server: blocked by default, allowed with opt-in, NEVER receives Authorization
+        // 2. Real embedded local HTTP server: blocked by default, allowed with opt-in & receives same-origin Authorization
         val capturedAuthHeader = AtomicReference<String?>("UNSET")
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val acceptThread = Thread {
@@ -240,7 +240,7 @@ class Phase10SecurityHardeningUnitTest {
                 allowLocalCleartextHttp = true
             )
             assertEquals(200, response.statusCode)
-            assertNull("Authorization header must NEVER be sent over cleartext HTTP", capturedAuthHeader.get())
+            assertEquals("Bearer secret-token", capturedAuthHeader.get())
         } finally {
             runCatching { server.close() }
             acceptThread.join(1_000)
@@ -370,7 +370,7 @@ class Phase10SecurityHardeningUnitTest {
         )
         assertTrue(badCover is AppResult.Error)
 
-        // 2. AuthorizedJsonSourceConnector does not send Authorization on opted-in local HTTP
+        // 2. AuthorizedJsonSourceConnector blocks local HTTP without opt-in and sends Authorization only when opted-in
         var observedHeaders: Map<String, String> = emptyMap()
         val captureTransport = object : SourceHttpTransport {
             override suspend fun get(url: String, headers: Map<String, String>, timeoutMillis: Long): SourceHttpResponse {
@@ -387,15 +387,25 @@ class Phase10SecurityHardeningUnitTest {
             ),
             httpTransport = captureTransport
         )
-        val status = connector.checkAvailability(
+        val blockedStatus = connector.checkAvailability(
             SourceConfiguration(
                 sourceId = "LOCAL_HTTP",
                 apiKeyHeader = "Bearer must-not-leak",
+                allowLocalCleartextHttp = false
+            )
+        )
+        assertEquals(SourceHealthState.ERROR, blockedStatus.state)
+        assertTrue(observedHeaders.isEmpty())
+
+        val status = connector.checkAvailability(
+            SourceConfiguration(
+                sourceId = "LOCAL_HTTP",
+                apiKeyHeader = "Bearer lan-token",
                 allowLocalCleartextHttp = true
             )
         )
         assertEquals(SourceHealthState.AVAILABLE, status.state)
-        assertFalse(observedHeaders.containsKey("Authorization"))
+        assertEquals("Bearer lan-token", observedHeaders["Authorization"])
 
         // 3. LocalChapterPageLoader rejects file:// returned by a faulty remote connector
         val evilConnector = object : MangaSourceConnector {

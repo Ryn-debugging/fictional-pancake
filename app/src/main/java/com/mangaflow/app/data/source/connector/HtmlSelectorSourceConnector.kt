@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.select.Selector
 
 /**
  * Declarative CSS selector HTML [MangaSourceConnector] backed by Jsoup for open, public web
@@ -71,6 +72,16 @@ class HtmlSelectorSourceConnector(
                 message = "Configure a valid HTTPS site URL"
             )
 
+        val selectorConfig = when (val parsed = HtmlSelectorConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> {
+                return SourceAvailabilityStatus(
+                    state = SourceHealthState.INVALID_RESPONSE,
+                    message = parsed.message
+                )
+            }
+            is AppResult.Success -> parsed.data
+        }
+
         val started = System.currentTimeMillis()
         val response = httpTransport.executeAuthorizedGet(
             sourceId = metadata.sourceId,
@@ -94,20 +105,25 @@ class HtmlSelectorSourceConnector(
             }
             is AppResult.Success -> {
                 val doc = Jsoup.parse(response.data.body, base)
-                detectDomAntiBotGate(doc)?.let { blockedReason ->
+                detectDomAntiBotGate(doc, selectorConfig.searchItemSelector)?.let { blockedReason ->
                     return SourceAvailabilityStatus(
                         state = SourceHealthState.BLOCKED,
                         latencyMillis = latency,
                         message = blockedReason
                     )
                 }
-                val selectorConfig = HtmlSelectorConfig.fromJsonOrDefault(config.connectorConfigJson)
-                val matchedItems = selectSafely(doc, selectorConfig.searchItemSelector).size
-                SourceAvailabilityStatus(
-                    state = SourceHealthState.AVAILABLE,
-                    latencyMillis = latency,
-                    message = "HTML reachable (${latency}ms, $matchedItems catalog node(s))"
-                )
+                when (val matchedRes = selectElementsStrict(doc, selectorConfig.searchItemSelector, "searchItemSelector")) {
+                    is AppResult.Error -> SourceAvailabilityStatus(
+                        state = SourceHealthState.INVALID_RESPONSE,
+                        latencyMillis = latency,
+                        message = matchedRes.message
+                    )
+                    is AppResult.Success -> SourceAvailabilityStatus(
+                        state = SourceHealthState.AVAILABLE,
+                        latencyMillis = latency,
+                        message = "HTML reachable (${latency}ms, ${matchedRes.data.size} catalog node(s))"
+                    )
+                }
             }
         }
     }
@@ -119,7 +135,10 @@ class HtmlSelectorSourceConnector(
         val base = requireConfiguredBaseUrl(config)
         if (base is AppResult.Error) return base
         val normalizedBase = (base as AppResult.Success).data
-        val selectorConfig = HtmlSelectorConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val selectorConfig = when (val parsed = HtmlSelectorConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val page = query.page.coerceAtLeast(1)
         val searchUrl = renderSearchUrl(
@@ -141,17 +160,27 @@ class HtmlSelectorSourceConnector(
         if (response is AppResult.Error) return response
 
         val doc = Jsoup.parse((response as AppResult.Success).data.body, searchUrl)
-        detectDomAntiBotGate(doc)?.let { blockedReason ->
+        detectDomAntiBotGate(doc, selectorConfig.searchItemSelector)?.let { blockedReason ->
             return SourceError.AccessBlocked(reason = blockedReason).toAppError()
         }
 
-        val itemElements = selectSafely(doc, selectorConfig.searchItemSelector)
+        val itemElements = when (
+            val itemsRes = selectElementsStrict(doc, selectorConfig.searchItemSelector, "searchItemSelector")
+        ) {
+            is AppResult.Error -> return itemsRes
+            is AppResult.Success -> itemsRes.data
+        }
         val limit = config.maxPageSize.coerceIn(1, 100)
         val items = ArrayList<CatalogMangaSummary>(itemElements.size.coerceAtMost(limit))
         val seenKeys = HashSet<String>()
 
         for (el in itemElements) {
-            val rawLink = extractLinkUrl(el, selectorConfig.itemLinkSelector, searchUrl) ?: continue
+            val rawLink = when (
+                val linkRes = extractLinkUrlStrict(el, selectorConfig.itemLinkSelector, searchUrl, "itemLinkSelector")
+            ) {
+                is AppResult.Error -> return linkRes
+                is AppResult.Success -> linkRes.data ?: continue
+            }
             val validatedLink = UrlSecurityPolicy.validateRemoteEndpointUrl(
                 rawUrl = rawLink,
                 allowLocalCleartextHttp = config.allowLocalCleartextHttp
@@ -160,18 +189,27 @@ class HtmlSelectorSourceConnector(
             val canonicalUrl = (validatedLink as AppResult.Success).data.toExternalForm()
             if (!seenKeys.add(canonicalUrl)) continue
 
-            val title = extractText(el, selectorConfig.itemTitleSelector)
-                ?.takeIf { it.isNotEmpty() }
-                ?: el.text().trim()
+            val title = when (
+                val titleRes = extractTextStrict(el, selectorConfig.itemTitleSelector, "itemTitleSelector")
+            ) {
+                is AppResult.Error -> return titleRes
+                is AppResult.Success -> titleRes.data?.takeIf { it.isNotEmpty() } ?: el.text().trim()
+            }
             if (title.isEmpty()) continue
 
-            val coverUrl = extractImageUrl(
-                root = el,
-                cssSelector = selectorConfig.itemCoverSelector,
-                attrPriority = selectorConfig.coverAttr,
-                baseUri = searchUrl,
-                allowLocalCleartextHttp = config.allowLocalCleartextHttp
-            )
+            val coverUrl = when (
+                val coverRes = extractImageUrlStrict(
+                    root = el,
+                    cssSelector = selectorConfig.itemCoverSelector,
+                    attrPriority = selectorConfig.coverAttr,
+                    baseUri = searchUrl,
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp,
+                    fieldName = "itemCoverSelector"
+                )
+            ) {
+                is AppResult.Error -> return coverRes
+                is AppResult.Success -> coverRes.data
+            }
 
             items += CatalogMangaSummary(
                 identity = SourceMangaIdentity.of(metadata.sourceId, canonicalUrl),
@@ -184,8 +222,16 @@ class HtmlSelectorSourceConnector(
             if (items.size >= limit) break
         }
 
-        val hasNext = selectorConfig.nextPageSelector.isNotBlank() &&
-            selectSafely(doc, selectorConfig.nextPageSelector).isNotEmpty()
+        val hasNext = if (selectorConfig.nextPageSelector.isNotBlank()) {
+            when (
+                val nextRes = selectElementsStrict(doc, selectorConfig.nextPageSelector, "nextPageSelector")
+            ) {
+                is AppResult.Error -> return nextRes
+                is AppResult.Success -> nextRes.data.isNotEmpty()
+            }
+        } else {
+            false
+        }
 
         return AppResult.Success(
             CatalogSearchPage(
@@ -203,7 +249,10 @@ class HtmlSelectorSourceConnector(
         val targetUrlRes = resolveTargetUrl(sourceMangaKey, config)
         if (targetUrlRes is AppResult.Error) return targetUrlRes
         val targetUrl = (targetUrlRes as AppResult.Success).data
-        val selectorConfig = HtmlSelectorConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val selectorConfig = when (val parsed = HtmlSelectorConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val response = httpTransport.executeAuthorizedGet(
             sourceId = metadata.sourceId,
@@ -217,29 +266,56 @@ class HtmlSelectorSourceConnector(
         if (response is AppResult.Error) return response
 
         val doc = Jsoup.parse((response as AppResult.Success).data.body, targetUrl)
-        detectDomAntiBotGate(doc)?.let { blockedReason ->
+        detectDomAntiBotGate(doc, selectorConfig.detailTitleSelector)?.let { blockedReason ->
             return SourceError.AccessBlocked(reason = blockedReason).toAppError()
         }
 
-        val title = extractText(doc, selectorConfig.detailTitleSelector)
-            ?.takeIf { it.isNotEmpty() }
+        val extractedTitle = when (
+            val titleRes = extractTextStrict(doc, selectorConfig.detailTitleSelector, "detailTitleSelector")
+        ) {
+            is AppResult.Error -> return titleRes
+            is AppResult.Success -> titleRes.data
+        }
+        val title = extractedTitle?.takeIf { it.isNotEmpty() }
             ?: doc.title().trim().takeIf { it.isNotEmpty() }
             ?: return SourceError.InvalidPayload(
                 reason = "HTML page missing title matching '${selectorConfig.detailTitleSelector}'"
             ).toAppError()
 
-        val author = extractText(doc, selectorConfig.detailAuthorSelector).orEmpty()
-        val description = extractText(doc, selectorConfig.detailDescriptionSelector).orEmpty()
-        val genres = selectSafely(doc, selectorConfig.detailGenreSelector)
+        val author = when (
+            val authorRes = extractTextStrict(doc, selectorConfig.detailAuthorSelector, "detailAuthorSelector")
+        ) {
+            is AppResult.Error -> return authorRes
+            is AppResult.Success -> authorRes.data.orEmpty()
+        }
+        val description = when (
+            val descRes = extractTextStrict(doc, selectorConfig.detailDescriptionSelector, "detailDescriptionSelector")
+        ) {
+            is AppResult.Error -> return descRes
+            is AppResult.Success -> descRes.data.orEmpty()
+        }
+        val genreElements = when (
+            val genreRes = selectElementsStrict(doc, selectorConfig.detailGenreSelector, "detailGenreSelector")
+        ) {
+            is AppResult.Error -> return genreRes
+            is AppResult.Success -> genreRes.data
+        }
+        val genres = genreElements
             .mapNotNull { it.text().trim().takeIf(String::isNotEmpty) }
             .distinct()
-        val coverUrl = extractImageUrl(
-            root = doc,
-            cssSelector = selectorConfig.detailCoverSelector,
-            attrPriority = "${selectorConfig.coverAttr}|content",
-            baseUri = targetUrl,
-            allowLocalCleartextHttp = config.allowLocalCleartextHttp
-        )
+        val coverUrl = when (
+            val coverRes = extractImageUrlStrict(
+                root = doc,
+                cssSelector = selectorConfig.detailCoverSelector,
+                attrPriority = "${selectorConfig.coverAttr}|content",
+                baseUri = targetUrl,
+                allowLocalCleartextHttp = config.allowLocalCleartextHttp,
+                fieldName = "detailCoverSelector"
+            )
+        ) {
+            is AppResult.Error -> return coverRes
+            is AppResult.Success -> coverRes.data
+        }
 
         return AppResult.Success(
             CatalogMangaDetails(
@@ -260,7 +336,10 @@ class HtmlSelectorSourceConnector(
         val targetUrlRes = resolveTargetUrl(sourceMangaKey, config)
         if (targetUrlRes is AppResult.Error) return targetUrlRes
         val targetUrl = (targetUrlRes as AppResult.Success).data
-        val selectorConfig = HtmlSelectorConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val selectorConfig = when (val parsed = HtmlSelectorConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val response = httpTransport.executeAuthorizedGet(
             sourceId = metadata.sourceId,
@@ -274,16 +353,26 @@ class HtmlSelectorSourceConnector(
         if (response is AppResult.Error) return response
 
         val doc = Jsoup.parse((response as AppResult.Success).data.body, targetUrl)
-        detectDomAntiBotGate(doc)?.let { blockedReason ->
+        detectDomAntiBotGate(doc, selectorConfig.chapterItemSelector)?.let { blockedReason ->
             return SourceError.AccessBlocked(reason = blockedReason).toAppError()
         }
 
-        val elements = selectSafely(doc, selectorConfig.chapterItemSelector)
+        val elements = when (
+            val chRes = selectElementsStrict(doc, selectorConfig.chapterItemSelector, "chapterItemSelector")
+        ) {
+            is AppResult.Error -> return chRes
+            is AppResult.Success -> chRes.data
+        }
         val chapters = ArrayList<CatalogChapter>(elements.size)
         val seenKeys = HashSet<String>()
 
         for ((idx, el) in elements.withIndex()) {
-            val rawLink = extractLinkUrl(el, selectorConfig.chapterLinkSelector, targetUrl) ?: continue
+            val rawLink = when (
+                val linkRes = extractLinkUrlStrict(el, selectorConfig.chapterLinkSelector, targetUrl, "chapterLinkSelector")
+            ) {
+                is AppResult.Error -> return linkRes
+                is AppResult.Success -> linkRes.data ?: continue
+            }
             val validated = UrlSecurityPolicy.validateRemoteEndpointUrl(
                 rawUrl = rawLink,
                 allowLocalCleartextHttp = config.allowLocalCleartextHttp
@@ -292,10 +381,14 @@ class HtmlSelectorSourceConnector(
             val canonicalUrl = (validated as AppResult.Success).data.toExternalForm()
             if (!seenKeys.add(canonicalUrl)) continue
 
-            val title = extractText(el, selectorConfig.chapterTitleSelector)
-                ?.takeIf { it.isNotEmpty() }
-                ?: el.text().trim().takeIf { it.isNotEmpty() }
-                ?: "Chapter ${idx + 1}"
+            val title = when (
+                val titleRes = extractTextStrict(el, selectorConfig.chapterTitleSelector, "chapterTitleSelector")
+            ) {
+                is AppResult.Error -> return titleRes
+                is AppResult.Success -> titleRes.data?.takeIf { it.isNotEmpty() }
+                    ?: el.text().trim().takeIf { it.isNotEmpty() }
+                    ?: "Chapter ${idx + 1}"
+            }
 
             val number = extractChapterNumber(title) ?: (idx + 1).toDouble()
             chapters += CatalogChapter(
@@ -318,7 +411,10 @@ class HtmlSelectorSourceConnector(
         val targetUrlRes = resolveTargetUrl(sourceChapterKey, config)
         if (targetUrlRes is AppResult.Error) return targetUrlRes
         val targetUrl = (targetUrlRes as AppResult.Success).data
-        val selectorConfig = HtmlSelectorConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val selectorConfig = when (val parsed = HtmlSelectorConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val response = httpTransport.executeAuthorizedGet(
             sourceId = metadata.sourceId,
@@ -332,11 +428,16 @@ class HtmlSelectorSourceConnector(
         if (response is AppResult.Error) return response
 
         val doc = Jsoup.parse((response as AppResult.Success).data.body, targetUrl)
-        detectDomAntiBotGate(doc)?.let { blockedReason ->
+        detectDomAntiBotGate(doc, selectorConfig.pageImageSelector)?.let { blockedReason ->
             return SourceError.AccessBlocked(reason = blockedReason).toAppError()
         }
 
-        val imageElements = selectSafely(doc, selectorConfig.pageImageSelector)
+        val imageElements = when (
+            val imgRes = selectElementsStrict(doc, selectorConfig.pageImageSelector, "pageImageSelector")
+        ) {
+            is AppResult.Error -> return imgRes
+            is AppResult.Success -> imgRes.data
+        }
         val pages = ArrayList<CatalogPage>(imageElements.size)
         val seenUrls = HashSet<String>()
 
@@ -364,33 +465,90 @@ class HtmlSelectorSourceConnector(
         return AppResult.Success(pages)
     }
 
-    private fun detectDomAntiBotGate(doc: Document): String? {
-        val hasChallengeDom = doc.selectFirst(
-            "form#challenge-form, .cf-turnstile, .g-recaptcha, .h-captcha, [data-sitekey]"
+    private fun detectDomAntiBotGate(
+        doc: Document,
+        expectedContentSelector: String = ""
+    ): String? {
+        val hasChallengeForm = doc.selectFirst(
+            "form#challenge-form, #cf-challenge-running, form[action*='__cf_chl'], .cf-browser-verification"
         ) != null
-        if (hasChallengeDom) {
+        if (hasChallengeForm) {
+            return "Page contains an interactive CAPTCHA or anti-bot challenge; automatic scraping is disabled"
+        }
+
+        val hasCaptchaWidget = doc.selectFirst(
+            ".cf-turnstile, .g-recaptcha, .h-captcha, [data-sitekey]"
+        ) != null
+        if (!hasCaptchaWidget) {
+            return null
+        }
+
+        val hasExpectedContent = expectedContentSelector.trim()
+            .takeIf { it.isNotEmpty() }
+            ?.let { selector -> runCatching { doc.selectFirst(selector) != null }.getOrDefault(false) } == true
+        if (hasExpectedContent) {
+            return null
+        }
+
+        val textSample = (doc.title() + " " + doc.body()?.text().orEmpty().take(2_048)).lowercase()
+        val hasInterstitialPhrasing = DOM_INTERSTITIAL_GATE_PHRASES.any { phrase ->
+            textSample.contains(phrase)
+        }
+        if (hasInterstitialPhrasing) {
             return "Page contains an interactive CAPTCHA or anti-bot challenge; automatic scraping is disabled"
         }
         return null
     }
 
-    private fun selectSafely(root: Element, selector: String): List<Element> {
+    private fun selectElementsStrict(
+        root: Element,
+        selector: String,
+        fieldName: String
+    ): AppResult<List<Element>> {
         val trimmed = selector.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        return runCatching { root.select(trimmed).toList() }.getOrDefault(emptyList())
+        if (trimmed.isEmpty()) return AppResult.Success(emptyList())
+        return try {
+            AppResult.Success(root.select(trimmed).toList())
+        } catch (e: Selector.SelectorParseException) {
+            SourceError.InvalidPayload(
+                reason = "Invalid CSS selector for '$fieldName' ('$selector'): ${e.message ?: "syntax error"}"
+            ).toAppError(cause = e)
+        } catch (e: IllegalArgumentException) {
+            SourceError.InvalidPayload(
+                reason = "Invalid CSS selector for '$fieldName' ('$selector'): ${e.message ?: "syntax error"}"
+            ).toAppError(cause = e)
+        }
     }
 
-    private fun extractText(root: Element, selector: String): String? {
+    private fun extractTextStrict(
+        root: Element,
+        selector: String,
+        fieldName: String
+    ): AppResult<String?> {
         val trimmed = selector.trim()
-        if (trimmed.isEmpty()) return root.text().trim()
-        return runCatching {
+        if (trimmed.isEmpty()) return AppResult.Success(root.text().trim())
+        return try {
             val matched = root.selectFirst(trimmed)
-            matched?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            val text = matched?.text()?.trim()?.takeIf { it.isNotEmpty() }
                 ?: matched?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
-        }.getOrNull()
+            AppResult.Success(text)
+        } catch (e: Selector.SelectorParseException) {
+            SourceError.InvalidPayload(
+                reason = "Invalid CSS selector for '$fieldName' ('$selector'): ${e.message ?: "syntax error"}"
+            ).toAppError(cause = e)
+        } catch (e: IllegalArgumentException) {
+            SourceError.InvalidPayload(
+                reason = "Invalid CSS selector for '$fieldName' ('$selector'): ${e.message ?: "syntax error"}"
+            ).toAppError(cause = e)
+        }
     }
 
-    private fun extractLinkUrl(root: Element, selector: String, baseUri: String): String? {
+    private fun extractLinkUrlStrict(
+        root: Element,
+        selector: String,
+        baseUri: String,
+        fieldName: String
+    ): AppResult<String?> {
         val targetEl = if (selector.isBlank()) {
             if (root.tagName().equals("a", ignoreCase = true) && root.hasAttr("href")) {
                 root
@@ -398,22 +556,36 @@ class HtmlSelectorSourceConnector(
                 root.selectFirst("a[href]")
             }
         } else {
-            runCatching { root.selectFirst(selector.trim()) }.getOrNull()
-        } ?: return null
+            try {
+                root.selectFirst(selector.trim())
+            } catch (e: Selector.SelectorParseException) {
+                return SourceError.InvalidPayload(
+                    reason = "Invalid CSS selector for '$fieldName' ('$selector'): ${e.message ?: "syntax error"}"
+                ).toAppError(cause = e)
+            } catch (e: IllegalArgumentException) {
+                return SourceError.InvalidPayload(
+                    reason = "Invalid CSS selector for '$fieldName' ('$selector'): ${e.message ?: "syntax error"}"
+                ).toAppError(cause = e)
+            }
+        } ?: return AppResult.Success(null)
 
         val rawHref = targetEl.absUrl("href").ifBlank { targetEl.attr("href") }.trim()
-        if (rawHref.isEmpty()) return null
-        return resolveRelativeUrl(baseUri, rawHref)
+        if (rawHref.isEmpty()) return AppResult.Success(null)
+        return AppResult.Success(resolveRelativeUrl(baseUri, rawHref))
     }
 
-    private fun extractImageUrl(
+    private fun extractImageUrlStrict(
         root: Element,
         cssSelector: String,
         attrPriority: String,
         baseUri: String,
-        allowLocalCleartextHttp: Boolean
-    ): String? {
-        val candidates = selectSafely(root, cssSelector)
+        allowLocalCleartextHttp: Boolean,
+        fieldName: String
+    ): AppResult<String?> {
+        val candidates = when (val res = selectElementsStrict(root, cssSelector, fieldName)) {
+            is AppResult.Error -> return res
+            is AppResult.Success -> res.data
+        }
         for (el in candidates) {
             val rawUrl = readImageAttr(el, attrPriority, baseUri) ?: continue
             val validated = UrlSecurityPolicy.validateRemoteAssetUrl(
@@ -421,20 +593,36 @@ class HtmlSelectorSourceConnector(
                 allowLocalCleartextHttp = allowLocalCleartextHttp
             )
             if (validated is AppResult.Success) {
-                return validated.data.toExternalForm()
+                return AppResult.Success(validated.data.toExternalForm())
             }
         }
-        return null
+        return AppResult.Success(null)
     }
 
     private fun readImageAttr(el: Element, attrPriority: String, baseUri: String): String? {
         val attrs = attrPriority.split('|').mapNotNull { it.trim().takeIf(String::isNotEmpty) }
         for (attr in attrs) {
             val abs = el.absUrl(attr).trim()
-            if (abs.isNotEmpty()) return abs
+            if (abs.isNotEmpty() && !abs.startsWith("data:", ignoreCase = true)) {
+                val candidate = if (attr.endsWith("srcset", ignoreCase = true)) {
+                    abs.substringBefore(',').trim().substringBefore(' ').trim()
+                } else {
+                    abs
+                }
+                if (candidate.isNotEmpty() && !candidate.startsWith("data:", ignoreCase = true)) {
+                    return candidate
+                }
+            }
             val raw = el.attr(attr).trim()
             if (raw.isNotEmpty() && !raw.startsWith("data:", ignoreCase = true)) {
-                return resolveRelativeUrl(baseUri, raw)
+                val candidate = if (attr.endsWith("srcset", ignoreCase = true)) {
+                    raw.substringBefore(',').trim().substringBefore(' ').trim()
+                } else {
+                    raw
+                }
+                if (candidate.isNotEmpty() && !candidate.startsWith("data:", ignoreCase = true)) {
+                    return resolveRelativeUrl(baseUri, candidate)
+                }
             }
         }
         val fallbackSrc = el.absUrl("src").ifBlank { el.attr("src") }.trim()
@@ -535,5 +723,13 @@ class HtmlSelectorSourceConnector(
             "text/html, application/xhtml+xml, application/xml;q=0.9, */*;q=0.8"
         private val CHAPTER_NUMBER_REGEX =
             Regex("""(?i)(?:ch(?:apter)?|bab|ep(?:isode)?|#)\.?\s*([0-9]+(?:\.[0-9]+)?)""")
+        private val DOM_INTERSTITIAL_GATE_PHRASES = listOf(
+            "verify you are human",
+            "checking your browser",
+            "just a moment",
+            "attention required",
+            "security check",
+            "complete the captcha"
+        )
     }
 }

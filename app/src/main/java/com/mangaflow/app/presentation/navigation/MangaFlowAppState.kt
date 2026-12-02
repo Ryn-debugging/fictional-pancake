@@ -47,7 +47,8 @@ class MangaFlowAppState(
                 destination.hasRoute<HistoryRoute>() ||
                 destination.hasRoute<SourceManagerRoute>() ||
                 destination.hasRoute<DownloadsRoute>() ||
-                destination.hasRoute<StatisticsRoute>()
+                destination.hasRoute<StatisticsRoute>() ||
+                destination.hasRoute<InAppBrowserRoute>()
             return !isFullScreenRoute
         }
 

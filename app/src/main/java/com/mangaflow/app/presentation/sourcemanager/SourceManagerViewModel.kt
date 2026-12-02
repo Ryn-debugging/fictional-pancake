@@ -8,6 +8,7 @@ import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.data.source.network.SourceHttpTransport
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.repository.MangaSourceRepository
+import com.mangaflow.app.domain.source.ConnectorConfigValidator
 import com.mangaflow.app.domain.source.MangaSourceEngine
 import com.mangaflow.app.domain.source.RemoteSourceSaveRequest
 import com.mangaflow.app.domain.source.SourceAvailabilityStatus
@@ -15,6 +16,7 @@ import com.mangaflow.app.domain.source.SourceCatalogEntry
 import com.mangaflow.app.domain.source.SourceConfiguration
 import com.mangaflow.app.domain.source.SourceDeleteMode
 import com.mangaflow.app.domain.source.SourceDeletionImpact
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,28 +42,37 @@ data class RemoteSourceFormDraft(
     val clearSavedApiKey: Boolean = false,
     val hasExistingApiKey: Boolean = false
 ) {
-    fun toSaveRequest(isEnabled: Boolean = true): RemoteSourceSaveRequest = RemoteSourceSaveRequest(
-        sourceId = sourceId.trim(),
-        name = name.trim(),
-        baseUrl = baseUrl.trim().trimEnd('/'),
-        connectorType = connectorType,
-        languageCode = languageCode.trim().ifBlank { "multi" },
-        allowLocalCleartextHttp = allowLocalCleartextHttp,
-        timeoutMillis = timeoutMillis.coerceIn(1_000L, 60_000L),
-        maxPageSize = maxPageSize.coerceIn(1, 100),
-        connectorConfigJson = connectorConfigJson?.trim()?.takeIf { it.isNotEmpty() },
-        useWebViewCookies = useWebViewCookies,
-        apiKeyInput = apiKeyInput.takeIf { it.isNotBlank() },
-        replaceApiKey = apiKeyInput.isNotBlank(),
-        clearApiKey = clearSavedApiKey,
-        isEnabled = isEnabled
-    )
+    fun toSaveRequest(isEnabled: Boolean = true, isEdit: Boolean = false): RemoteSourceSaveRequest =
+        RemoteSourceSaveRequest(
+            sourceId = sourceId.trim(),
+            name = name.trim(),
+            baseUrl = baseUrl.trim().trimEnd('/'),
+            connectorType = connectorType,
+            languageCode = languageCode.trim().ifBlank { "multi" },
+            allowLocalCleartextHttp = allowLocalCleartextHttp,
+            timeoutMillis = timeoutMillis.coerceIn(1_000L, 60_000L),
+            maxPageSize = maxPageSize.coerceIn(1, 100),
+            connectorConfigJson = connectorConfigJson?.trim()?.takeIf { it.isNotEmpty() },
+            useWebViewCookies = useWebViewCookies,
+            apiKeyInput = apiKeyInput.takeIf { it.isNotBlank() },
+            replaceApiKey = apiKeyInput.isNotBlank(),
+            clearApiKey = clearSavedApiKey,
+            isEnabled = isEnabled,
+            allowOverwrite = isEdit
+        )
 }
 
 sealed interface ConnectionTestState {
     data object Idle : ConnectionTestState
     data object Testing : ConnectionTestState
     data class Completed(val status: SourceAvailabilityStatus) : ConnectionTestState
+}
+
+sealed interface SaveSourceState {
+    data object Idle : SaveSourceState
+    data object Saving : SaveSourceState
+    data object Saved : SaveSourceState
+    data class Error(val message: String) : SaveSourceState
 }
 
 /**
@@ -72,6 +83,7 @@ data class SourceManagerUiState(
     val checkingSourceIds: Set<String> = emptySet(),
     val isRefreshingAll: Boolean = false,
     val connectionTestState: ConnectionTestState = ConnectionTestState.Idle,
+    val saveState: SaveSourceState = SaveSourceState.Idle,
     val pendingDeletionImpact: SourceDeletionImpact? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null
@@ -91,6 +103,7 @@ class SourceManagerViewModel(
     private val checkingIds = MutableStateFlow<Set<String>>(emptySet())
     private val isRefreshingAll = MutableStateFlow(false)
     private val connectionTestState = MutableStateFlow<ConnectionTestState>(ConnectionTestState.Idle)
+    private val saveSourceState = MutableStateFlow<SaveSourceState>(SaveSourceState.Idle)
     private val pendingDeletionImpact = MutableStateFlow<SourceDeletionImpact?>(null)
     private val statusMessage = MutableStateFlow<String?>(null)
     private val errorMessage = MutableStateFlow<String?>(null)
@@ -108,12 +121,14 @@ class SourceManagerViewModel(
 
     private val dialogActionsFlow = combine(
         connectionTestState,
+        saveSourceState,
         pendingDeletionImpact,
         statusMessage,
         errorMessage
-    ) { testState, deleteImpact, notice, err ->
+    ) { testState, saveState, deleteImpact, notice, err ->
         DialogActionsSnapshot(
             connectionTestState = testState,
+            saveState = saveState,
             pendingDeletionImpact = deleteImpact,
             statusMessage = notice,
             errorMessage = err
@@ -132,6 +147,7 @@ class SourceManagerViewModel(
                 checkingSourceIds = busyIds,
                 isRefreshingAll = refreshing,
                 connectionTestState = actions.connectionTestState,
+                saveState = actions.saveState,
                 pendingDeletionImpact = actions.pendingDeletionImpact,
                 statusMessage = actions.statusMessage,
                 errorMessage = actions.errorMessage
@@ -174,6 +190,7 @@ class SourceManagerViewModel(
                 val availability = sourceEngine.checkSourceAvailability(normalized)
                 statusMessage.value = "$normalized: ${availability.state.name} — ${availability.message}"
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 errorMessage.value = t.message ?: "Failed to check source '$normalized'"
             } finally {
                 checkingIds.update { it - normalized }
@@ -201,6 +218,7 @@ class SourceManagerViewModel(
                 }
                 statusMessage.value = "Refreshed ${connectors.size} registered source(s)"
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 errorMessage.value = t.message ?: "Failed to refresh sources"
             } finally {
                 isRefreshingAll.value = false
@@ -211,9 +229,11 @@ class SourceManagerViewModel(
     fun testConnection(draft: RemoteSourceFormDraft) {
         connectionTestState.value = ConnectionTestState.Testing
         viewModelScope.launch {
-            val status = runCatching {
-                sourceEngine.testRemoteConnection(draft.toSaveRequest())
-            }.getOrElse { err ->
+            val status = try {
+                sourceEngine.testRemoteConnection(draft.toSaveRequest(isEdit = false))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Throwable) {
                 com.mangaflow.app.domain.source.SourceAvailabilityStatus(
                     state = com.mangaflow.app.domain.source.SourceHealthState.ERROR,
                     message = err.message ?: "Connection probe failed"
@@ -227,61 +247,153 @@ class SourceManagerViewModel(
         connectionTestState.value = ConnectionTestState.Idle
     }
 
+    fun resetSaveState() {
+        saveSourceState.value = SaveSourceState.Idle
+    }
+
     fun saveRemoteSource(draft: RemoteSourceFormDraft, isEdit: Boolean): Boolean {
+        val validationError = validateDraftForSave(draft = draft, isEdit = isEdit)
+        if (validationError != null) {
+            errorMessage.value = validationError
+            saveSourceState.value = SaveSourceState.Error(validationError)
+            return false
+        }
+
         val cleanId = draft.sourceId.trim()
         val cleanName = draft.name.trim()
-        val cleanUrl = draft.baseUrl.trim().trimEnd('/')
-
-        if (cleanId.isEmpty() || cleanName.isEmpty()) {
-            errorMessage.value = "Source ID and Name are required"
-            return false
-        }
-        if (cleanId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)) {
-            errorMessage.value = "'LOCAL' is reserved for built-in Local Storage"
-            return false
-        }
-        if (cleanId.any { it.isWhitespace() || it.code < 0x20 } || cleanId.length > 64) {
-            errorMessage.value = "Source ID must not contain whitespace and must be <= 64 characters"
-            return false
-        }
-        val validatedUrl = UrlSecurityPolicy.validateRemoteEndpointUrl(
-            rawUrl = cleanUrl,
-            allowLocalCleartextHttp = draft.allowLocalCleartextHttp
-        )
-        if (validatedUrl is AppResult.Error) {
-            errorMessage.value = validatedUrl.message
-            return false
-        }
-        val validatedAuth = UrlSecurityPolicy.validateAuthorizationHeaderInput(draft.apiKeyInput)
-        if (validatedAuth is AppResult.Error) {
-            errorMessage.value = validatedAuth.message
-            return false
-        }
-
-        val request = draft.toSaveRequest()
+        val request = draft.toSaveRequest(isEdit = isEdit)
+        saveSourceState.value = SaveSourceState.Saving
+        errorMessage.value = null
         viewModelScope.launch {
-            errorMessage.value = null
-            when (val result = sourceEngine.saveRemoteSource(request)) {
+            when (val result = executeRemoteSourceSave(request)) {
                 is AppResult.Error -> {
                     errorMessage.value = result.message
+                    saveSourceState.value = SaveSourceState.Error(result.message)
                 }
                 is AppResult.Success -> {
-                    checkingIds.update { it + cleanId }
-                    try {
-                        sourceEngine.checkSourceAvailability(cleanId)
-                    } finally {
-                        checkingIds.update { it - cleanId }
-                    }
                     connectionTestState.value = ConnectionTestState.Idle
                     statusMessage.value = if (isEdit) {
                         "Updated source \"$cleanName\""
                     } else {
                         "Added ${draft.connectorType.displayName} source \"$cleanName\""
                     }
+                    saveSourceState.value = SaveSourceState.Saved
+                    checkingIds.update { it + cleanId }
+                    try {
+                        sourceEngine.checkSourceAvailability(cleanId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Throwable) {
+                        // Ignore post-save probe exceptions; source is already persisted
+                    } finally {
+                        checkingIds.update { it - cleanId }
+                    }
                 }
             }
         }
         return true
+    }
+
+    suspend fun saveRemoteSourceAndAwait(
+        draft: RemoteSourceFormDraft,
+        isEdit: Boolean
+    ): AppResult<com.mangaflow.app.domain.model.MangaSource> {
+        val validationError = validateDraftForSave(draft = draft, isEdit = isEdit)
+        if (validationError != null) {
+            errorMessage.value = validationError
+            saveSourceState.value = SaveSourceState.Error(validationError)
+            return AppResult.Error(validationError)
+        }
+        val cleanId = draft.sourceId.trim()
+        val cleanName = draft.name.trim()
+        val request = draft.toSaveRequest(isEdit = isEdit)
+        saveSourceState.value = SaveSourceState.Saving
+        errorMessage.value = null
+
+        val result = executeRemoteSourceSave(request)
+        when (result) {
+            is AppResult.Error -> {
+                errorMessage.value = result.message
+                saveSourceState.value = SaveSourceState.Error(result.message)
+            }
+            is AppResult.Success -> {
+                connectionTestState.value = ConnectionTestState.Idle
+                statusMessage.value = if (isEdit) {
+                    "Updated source \"$cleanName\""
+                } else {
+                    "Added ${draft.connectorType.displayName} source \"$cleanName\""
+                }
+                saveSourceState.value = SaveSourceState.Saved
+                checkingIds.update { it + cleanId }
+                try {
+                    sourceEngine.checkSourceAvailability(cleanId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    // Ignore post-save probe exceptions; source is already persisted
+                } finally {
+                    checkingIds.update { it - cleanId }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun validateDraftForSave(draft: RemoteSourceFormDraft, isEdit: Boolean): String? {
+        val cleanId = draft.sourceId.trim()
+        val cleanName = draft.name.trim()
+        val cleanUrl = draft.baseUrl.trim().trimEnd('/')
+
+        if (cleanId.isEmpty() || cleanName.isEmpty()) {
+            return "Source ID and Name are required"
+        }
+        if (cleanId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true)) {
+            return "'LOCAL' is reserved for built-in Local Storage"
+        }
+        if (cleanId.any { it.isWhitespace() || it.code < 0x20 } || cleanId.length > 64) {
+            return "Source ID must not contain whitespace and must be <= 64 characters"
+        }
+        if (!isEdit && sourceEngine.getRegisteredConnectors().any {
+                it.metadata.sourceId.equals(cleanId, ignoreCase = true)
+            }
+        ) {
+            return "Source ID '$cleanId' already exists. Edit the existing source or choose a different ID."
+        }
+        val validatedUrl = UrlSecurityPolicy.validateRemoteEndpointUrl(
+            rawUrl = cleanUrl,
+            allowLocalCleartextHttp = draft.allowLocalCleartextHttp
+        )
+        if (validatedUrl is AppResult.Error) {
+            return validatedUrl.message
+        }
+        val validatedAuth = UrlSecurityPolicy.validateAuthorizationHeaderInput(draft.apiKeyInput)
+        if (validatedAuth is AppResult.Error) {
+            return validatedAuth.message
+        }
+        val validatedConfig = ConnectorConfigValidator.validate(
+            connectorType = draft.connectorType,
+            rawJson = draft.connectorConfigJson
+        )
+        if (validatedConfig is AppResult.Error) {
+            return validatedConfig.message
+        }
+        if (draft.timeoutMillis !in 1_000L..60_000L) {
+            return "Timeout must be between 1000 and 60000 ms"
+        }
+        if (draft.maxPageSize !in 1..100) {
+            return "Max page size must be between 1 and 100"
+        }
+        return null
+    }
+
+    private suspend fun executeRemoteSourceSave(
+        request: RemoteSourceSaveRequest
+    ): AppResult<com.mangaflow.app.domain.model.MangaSource> = try {
+        sourceEngine.saveRemoteSource(request)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (t: Throwable) {
+        AppResult.Error(t.message ?: "Failed to save source")
     }
 
     fun clearSourceCookies(sourceId: String, baseUrl: String?) {
@@ -359,6 +471,7 @@ class SourceManagerViewModel(
 
     private data class DialogActionsSnapshot(
         val connectionTestState: ConnectionTestState,
+        val saveState: SaveSourceState,
         val pendingDeletionImpact: SourceDeletionImpact?,
         val statusMessage: String?,
         val errorMessage: String?

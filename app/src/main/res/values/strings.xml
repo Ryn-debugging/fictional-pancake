@@ -69,7 +69,7 @@
     <string name="settings_showcase_title">UI Preview Showcase</string>
     <string name="settings_showcase_subtitle">Temporarily populate screens with sample preview cards to inspect Phase 2 layouts.</string>
     <string name="settings_about_title">About MangaFlow</string>
-    <string name="settings_about_body">Offline-first native Android manga and comic reader. Local storage and explicitly authorized JSON catalogs only — no unauthorized scraping or tracking.</string>
+    <string name="settings_about_body">Offline-first Android manga &amp; comic reader. MangaFlow hosts no content, performs no tracking, and does not bypass DRM or anti-bot checks — you control your local archives and configured sources.</string>
 
     <!-- Downloads -->
     <string name="nav_downloads">Offline Downloads</string>

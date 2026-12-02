@@ -21,6 +21,7 @@ import com.mangaflow.app.R
 object UpdateNotifications {
     const val CHANNEL_ID: String = "library_updates"
     const val NOTIFICATION_ID: Int = 5_001
+    const val ACTION_REQUIRED_NOTIFICATION_ID: Int = 5_002
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -97,6 +98,66 @@ object UpdateNotifications {
 
         try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked concurrently; keep background update state silent.
+        }
+    }
+
+    fun notifySourceActionRequired(
+        context: Context,
+        affectedSources: List<String>,
+        detailMessage: String
+    ) {
+        if (affectedSources.isEmpty()) return
+        if (!hasNotificationPermission(context)) return
+        ensureChannel(context)
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            ACTION_REQUIRED_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val cleanSources = affectedSources.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val sourceList = cleanSources.take(3).joinToString(", ")
+        val extra = if (cleanSources.size > 3) " +${cleanSources.size - 3} more" else ""
+        val cleanReason = detailMessage.trim().take(120)
+        val bodyText = buildString {
+            append("Source login or verification required for ")
+            append(sourceList)
+            append(extra)
+            if (cleanReason.isNotEmpty()) {
+                append(": ")
+                append(cleanReason)
+            }
+        }
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("MangaFlow Source Sync Paused")
+            .setContentText(bodyText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        try {
+            NotificationManagerCompat.from(context).notify(ACTION_REQUIRED_NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
             // Permission revoked concurrently; keep background update state silent.
         }

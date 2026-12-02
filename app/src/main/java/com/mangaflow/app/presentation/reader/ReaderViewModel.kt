@@ -20,6 +20,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -46,6 +47,8 @@ class ReaderViewModel(
 
     fun observeSession(mangaId: Long, chapterId: Long): Flow<UiLoadState<ReaderSessionModel>?> {
         val downloadsFlow = downloadRepository?.observeDownloadsForManga(mangaId) ?: flowOf(emptyList())
+        var lockedInitialPage: Int? = null
+        var lockedInitialScrollOffset: Int? = null
         return combine(
             mangaRepository.observeMangaById(mangaId),
             chapterRepository.observeChaptersForManga(mangaId),
@@ -126,7 +129,13 @@ class ReaderViewModel(
                             .takeIf { it > 0 }
                             ?: chapter.totalPages.takeIf { it > 0 }
                             ?: 1
-                        val savedPage = progress?.currentPage?.takeIf { it > 0 } ?: 1
+                        val resolvedSavedPage = (progress?.currentPage?.takeIf { it > 0 } ?: 1)
+                            .coerceIn(1, totalPages)
+                        val resolvedScrollOffset = progress?.scrollOffset?.coerceAtLeast(0) ?: 0
+                        val sessionInitialPage = lockedInitialPage
+                            ?: resolvedSavedPage.also { lockedInitialPage = it }
+                        val sessionInitialOffset = lockedInitialScrollOffset
+                            ?: resolvedScrollOffset.also { lockedInitialScrollOffset = it }
                         val previousChapterId = if (currentIndex > 0) {
                             chapters[currentIndex - 1].id
                         } else {
@@ -155,8 +164,8 @@ class ReaderViewModel(
                                 mangaTitle = manga.title,
                                 chapterTitle = chapter.title,
                                 totalPages = totalPages,
-                                initialPage = savedPage.coerceIn(1, totalPages),
-                                initialScrollOffset = progress?.scrollOffset?.coerceAtLeast(0) ?: 0,
+                                initialPage = sessionInitialPage.coerceIn(1, totalPages),
+                                initialScrollOffset = sessionInitialOffset,
                                 previousChapterId = previousChapterId,
                                 nextChapterId = nextChapterId,
                                 chapterNumberLabel = "Ch. ${chapter.chapterNumber}",
@@ -169,9 +178,11 @@ class ReaderViewModel(
             } else {
                 null
             }
-        }.catch { error ->
-            emit(UiLoadState.Error(error.message ?: "Unable to open chapter"))
         }
+            .distinctUntilChanged()
+            .catch { error ->
+                emit(UiLoadState.Error(error.message ?: "Unable to open chapter"))
+            }
     }
 
     fun recordPageProgress(
@@ -223,6 +234,10 @@ class ReaderViewModel(
                         }
                     }
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalStateException) {
+                // Database/container torn down concurrently on reader exit; ignore cleanly.
             } finally {
                 progressWriteMutex.unlock()
             }

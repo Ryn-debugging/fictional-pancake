@@ -108,6 +108,7 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
                     .build()
             }
             .respectCacheHeaders(false)
+            .allowHardware(false)
             .crossfade(true)
             .build()
     }
@@ -115,27 +116,60 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
     private suspend fun resolveSourceConfigForImageUrl(
         appContainer: AppContainer,
         rawUrl: String
-    ): com.mangaflow.app.domain.source.SourceConfiguration? {
-        val parsedTarget = runCatching { java.net.URL(rawUrl) }.getOrNull() ?: return null
-        val connectors = appContainer.sourceEngine.getRegisteredConnectors()
-        for (connector in connectors) {
-            if (connector.metadata.kind == com.mangaflow.app.domain.model.SourceKind.LOCAL) continue
-            val config = runCatching {
-                appContainer.sourceEngine.getConfiguration(connector.metadata.sourceId)
-            }.getOrNull()
-            val effectiveBase = (config?.baseUrlOverride?.trim()?.takeIf { it.isNotEmpty() }
-                ?: connector.metadata.baseUrl?.trim()?.takeIf { it.isNotEmpty() }) ?: continue
-            val parsedBase = runCatching { java.net.URL(effectiveBase) }.getOrNull() ?: continue
-            if (com.mangaflow.app.core.security.UrlSecurityPolicy.shouldAttachAuthorizationHeader(
-                    parsedTarget,
-                    parsedBase
-                )
-            ) {
-                return (config ?: com.mangaflow.app.domain.source.SourceConfiguration(
+    ): com.mangaflow.app.domain.source.SourceConfiguration? = resolveSourceConfigForImageUrl(
+        connectors = appContainer.sourceEngine.getRegisteredConnectors(),
+        getConfiguration = { sourceId ->
+            runCatching { appContainer.sourceEngine.getConfiguration(sourceId) }.getOrNull()
+        },
+        rawUrl = rawUrl
+    )
+
+    internal companion object {
+        suspend fun resolveSourceConfigForImageUrl(
+            connectors: List<com.mangaflow.app.domain.source.MangaSourceConnector>,
+            getConfiguration: suspend (String) -> com.mangaflow.app.domain.source.SourceConfiguration?,
+            rawUrl: String
+        ): com.mangaflow.app.domain.source.SourceConfiguration? {
+            val parsedTarget = runCatching { java.net.URL(rawUrl) }.getOrNull() ?: return null
+            val candidates = connectors.mapNotNull { connector ->
+                if (connector.metadata.kind == com.mangaflow.app.domain.model.SourceKind.LOCAL) {
+                    return@mapNotNull null
+                }
+                val config = getConfiguration(connector.metadata.sourceId)
+                val effectiveBase = (config?.baseUrlOverride?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: connector.metadata.baseUrl?.trim()?.takeIf { it.isNotEmpty() }) ?: return@mapNotNull null
+                val parsedBase = runCatching { java.net.URL(effectiveBase) }.getOrNull() ?: return@mapNotNull null
+                val resolvedConfig = (config ?: com.mangaflow.app.domain.source.SourceConfiguration(
                     sourceId = connector.metadata.sourceId
                 )).copy(baseUrlOverride = effectiveBase)
+                Triple(resolvedConfig, parsedBase, resolvedConfig.allowLocalCleartextHttp)
             }
+
+            // 1. Prefer exact origin match first (Authorization/Cookies only go here).
+            for ((resolvedConfig, parsedBase, allowLocalHttp) in candidates) {
+                if (com.mangaflow.app.core.security.UrlSecurityPolicy.shouldAttachAuthorizationHeader(
+                        targetUrl = parsedTarget,
+                        originalUrl = parsedBase,
+                        allowLocalCleartextHttp = allowLocalHttp
+                    )
+                ) {
+                    return resolvedConfig
+                }
+            }
+
+            // 2. Fallback to same-site / CDN subdomain match (for Referer, allowLocalHttp, timeouts).
+            for ((resolvedConfig, parsedBase, allowLocalHttp) in candidates) {
+                if (com.mangaflow.app.core.security.UrlSecurityPolicy.isSameSiteOrRelatedHost(
+                        targetUrl = parsedTarget,
+                        baseUrl = parsedBase,
+                        allowLocalCleartextHttp = allowLocalHttp
+                    )
+                ) {
+                    return resolvedConfig
+                }
+            }
+
+            return null
         }
-        return null
     }
 }

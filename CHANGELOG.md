@@ -2,6 +2,26 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.2.0] — 2026-12-02
+
+### Added & Changed
+- **Release Version Bump (`app/build.gradle.kts`):** Updated `versionCode` to `120` and `versionName` to `"1.2.0"`. Clarified that `releaseLocal` is strictly for local debug-signed testing while public distribution uses keystore-signed `:app:assembleRelease`.
+- **Database Migrations (`MangaFlowDatabase` v3–v5):** Added `MIGRATION_2_3`, `MIGRATION_3_4`, and `MIGRATION_4_5` (`watched_folders`, `downloads.attempt_count`, and per-source columns `connector_type`, `allow_local_cleartext_http`, `timeout_millis`, `max_page_size`, `is_archived`, `connector_config_json`, `use_webview_cookies`).
+- **Multi-Source Web Connectors & Local Network Support (Phases 10–11, 15 & Part A):**
+  - Added `MangaDexSourceConnector`, `OpdsCatalogSourceConnector`, `CustomJsonMappingConnector`, and `HtmlSelectorSourceConnector`, plus AES-GCM `SourceCredentialStore`, `UrlSecurityPolicy`, and `InAppBrowserScreen`.
+  - Allowed opt-in cleartext HTTP & same-origin auth/cookies for self-hosted LAN servers (Komga, Kavita, LANraragi) via `network_security_config.xml` and `UrlSecurityPolicy`.
+- **Reader, Downloads & Library Power Tools (Phases 12–14 & Part B):**
+  - Added `ChapterDownloadWorker`, O(1) `CbzRandomAccess`, brightness dimmer, volume-key turning, cover spread offset, multi-select library batch actions, chapter filters, and reading history cleanup.
+- **Legal & Project Documentation (Part C):**
+  - Added root [`LICENSE`](LICENSE) (Apache-2.0), [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md), and [`DISCLAIMER.md`](DISCLAIMER.md), plus in-app disclaimer text in `settings_about_body`.
+  - Updated `README.md`, `RELEASE_NOTES.md`, `ARCHITECTURE.md`, `DEVELOPMENT_LOG.md`, `FINAL_TEST_REPORT.md`, and `CHANGELOG.md` to `v1.2.0` (`DB v5`).
+
+### Fixed
+- **Source Manager Form & Persistence (Part A — Items 1–4):** Reset connector presets, `sourceId`, `baseUrl`, and `useWebViewCookies` on chip switch; rejected invalid JSON configs instead of falling back silently via `fromJsonOrDefault()`; prevented duplicate `sourceId` overwrites; fixed async save dialog completion (`SaveSourceState`); wrapped credential store calls in `runCatching`; and synchronized `connectorConfigJson` / `useWebViewCookies` consistently across `DefaultMangaSourceEngine`.
+- **Webtoon Rendering & Image Loading (Part B — Items 6–9):** Widened webtoon aspect ratio clamp (`0.02f..10f`) and cached session `pageAspectRatios`; bounded decode sizes (`<= 4096 px`, `ORIGINAL` `2048x4096`) with `allowHardware(false)`; enabled cross-subdomain CDN `Referer` propagation (`isSameSiteOrRelatedHost`) and streaming disk downloads (`downloadToStream`); preserved vertical scroll while zoomed (`dispatchRawDelta`); throttled/deduplicated scroll progress writes; and eliminated dummy-page flash via `UiLoadState.Loading`.
+- **HTML Scraping, Anti-Bot Detection & Rate Limits (Part B — Items 10–11):** Expanded default `pageImageAttr` lazy-load attributes (`data-src|data-lazy-src|data-original|data-url|src`); surfaced CSS selector syntax errors instead of swallowing them; avoided HTTP `200` anti-bot false positives; and handled HTTP `429` + `Retry-After` as `SourceError.RateLimited`.
+- **Background Sync Worker & In-App Browser (Part C — Items 12–13):** Attached honest `User-Agent: MangaFlow/1.2.0 (Android)` in `SourceHttpTransport`; updated `LibraryUpdateWorker` to skip archived/disabled/unregistered sources, pace remote fetches (`500 ms`), cap batches (`30` items), trip per-source circuit breakers on `Unauthorized`/`AccessBlocked`/`RateLimited`, and emit notifications/output keys; disabled third-party cookies in `InAppBrowserScreen` and hid the bottom navigation bar on `InAppBrowserRoute`.
+
 ## [1.0.0] — 2026-11-28
 
 ### Added & Hardened

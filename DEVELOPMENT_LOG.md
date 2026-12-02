@@ -205,3 +205,31 @@ Executed sequentially from a clean workspace (`./gradlew clean && ./gradlew asse
 - **Release APK (`:app:assembleRelease` with R8 Minification & Resource Shrinking):** `BUILD SUCCESSFUL` — `app/build/outputs/apk/release/app-release-unsigned.apk` (`2,036,445` bytes / `2.0 MB`), verified via `aapt2 dump badging`: `package: name='com.mangaflow.app' versionCode='100' versionName='1.0.0' minSdkVersion='26' targetSdkVersion='35' compileSdkVersion='35'`.
 - **Unit, Room SQLite, Scale & Robolectric Compose UI Tests (`:app:testDebugUnitTest`):** **66 / 66 passed** (`0` failures, `0` errors, `0` skipped across 19 test suites).
 - **Android Lint (`:app:lintDebug`):** `No issues found.` (`0` errors, `0` warnings).
+
+---
+
+## Phases 10–15 — Security Hardening, Background Sync, Reader Enhancements & Web Connectors
+
+- **Database Schema Evolution (`MangaFlowDatabase` v3 → v5):** Added explicit migrations `MIGRATION_2_3`, `MIGRATION_3_4`, and `MIGRATION_4_5` (with exported `3.json`–`5.json` schemas) introducing `watched_folders`, `downloads.attempt_count`, and per-source connector/security/cookie columns on `manga_sources` (`connector_type`, `allow_local_cleartext_http`, `timeout_millis`, `max_page_size`, `is_archived`, `connector_config_json`, `use_webview_cookies`).
+- **Security & Persistence Hardening (Phases 10–11):** Added `UrlSecurityPolicy` origin/HTTPS checks, AES-GCM `SourceCredentialStore`, `InAppBrowserScreen`, and durable Room persistence for source connectors and archive flags (`Phase10SecurityHardeningTest`, `Phase11SourcePersistenceTest`).
+- **Background Downloads & Reader Enhancements (Phases 12–13):** Implemented `ChapterDownloadWorker` with notification permission gating, O(1) `CbzRandomAccess`, brightness dimmer, volume-key page turns, and cover spread offset (`Phase12BackgroundDownloadTest`, `Phase13ReaderEnhancementTest`).
+- **Library Power Tools & Multi-Connector Sync (Phases 14–15):** Added multi-select library batch actions, chapter filtering/history cleanup, `LibraryUpdateWorker`, and connector implementations (`MangaDexSourceConnector`, `OpdsCatalogSourceConnector`, `CustomJsonMappingConnector`, `HtmlSelectorSourceConnector`).
+
+---
+
+## v1.2.0 — Post-Phase-15 Hardening, Bugfixes & Legal Compliance (2026-12-02)
+
+Resolved all 16 audit items across Source Management (Part A), Webtoon & Reader Engine (Part B), and Sync/Browser/Release/Legal (Part C), and bumped APK version to `1.2.0` (`versionCode = 120`):
+
+- **Part A (Items 1–5 — Source Manager & Local LAN HTTP):**
+  - Reset connector preset JSON, `sourceId`, `baseUrl`, and `useWebViewCookies` cleanly when switching connector type chips in `SourceManagerScreen`.
+  - Replaced silent `fromJsonOrDefault()` fallbacks with explicit JSON/selector validation errors before saving or testing connectors.
+  - Prevented duplicate `sourceId` overwrites, awaited async persistence cleanly via `SaveSourceState`, wrapped credential read/write operations in `runCatching`, synchronized `connectorConfigJson`/`useWebViewCookies` across engine/catalog flows, and enabled opt-in LAN HTTP (`192.168.x.x`) with controlled same-origin auth/cookies (`network_security_config.xml`, `UrlSecurityPolicy`).
+- **Part B (Items 6–11 — Webtoon Reader, Streaming Images & Parsing):**
+  - Expanded webtoon aspect ratio bounds (`0.02f..10f`) and cached `pageAspectRatios` per session; bounded decode dimensions (`<= 4096 px`, `ORIGINAL` `2048x4096`) with `allowHardware(false)` for tall strips.
+  - Streamed remote images incrementally (`RemoteSourceImageFetcher` + `SourceHttpTransport.downloadToStream`) and propagated `Referer` to related CDN subdomains (`isSameSiteOrRelatedHost`) without credential leaks.
+  - Kept vertical scroll flowing across zoomed panels (`dispatchRawDelta`), throttled & deduplicated scroll progress persistence, avoided dummy-page flash via `UiLoadState.Loading`, added `data-lazy-src|data-original|data-url` HTML lazy-load attrs with strict CSS selector reporting, eliminated HTTP `200` anti-bot false positives, and mapped HTTP `429` + `Retry-After` to `SourceError.RateLimited`.
+- **Part C (Items 12–16 — Worker, WebView, Release `1.2.0` & Legal):**
+  - Attached honest `User-Agent: MangaFlow/1.2.0 (Android)` in `SourceHttpTransport`; updated `LibraryUpdateWorker` to skip archived/disabled/unregistered sources before its `30`-item cap, pause `500 ms` between remote items, apply a per-source circuit breaker on `Unauthorized`/`AccessBlocked`/`RateLimited`, surface `ACTION_REQUIRED_NOTIFICATION_ID` warnings, and emit structured output data.
+  - Disabled third-party cookies in `InAppBrowserScreen` and hid the bottom navigation bar on `InAppBrowserRoute`.
+  - Corrected release documentation (`assembleRelease` vs local-only `releaseLocal`, accurate `ProfileInstaller` scope), added `LICENSE` (Apache-2.0), `PRIVACY_POLICY.md`, and `DISCLAIMER.md`, updated `strings.xml` (`settings_about_body`), and updated docs (`README.md`, `RELEASE_NOTES.md`, `ARCHITECTURE.md`, `FINAL_TEST_REPORT.md`, `CHANGELOG.md`, `DEVELOPMENT_LOG.md`) to `1.2.0` (`versionCode = 120`).

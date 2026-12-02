@@ -549,7 +549,9 @@ class DefaultOfflineDownloadManager(
         is PayloadTooLargeException -> false
         is SecurityException -> false
         is SourceErrorException -> when (val err = cause.error) {
-            is SourceError.Timeout, is SourceError.NetworkError -> true
+            is SourceError.Timeout,
+            is SourceError.NetworkError,
+            is SourceError.RateLimited -> true
             is SourceError.HttpStatusError -> err.code == 408 || err.code == 429 || err.code >= 500
             else -> false
         }
@@ -755,6 +757,10 @@ class DefaultOfflineDownloadManager(
                     val sourceConfig = runCatching { engine.getConfiguration(sourceId) }.getOrNull()
                     val allowLocalHttp = sourceConfig?.allowLocalCleartextHttp ?: false
                     val attachWebCookies = sourceConfig?.useWebViewCookies ?: false
+                    val sourceBaseUrl = (
+                        sourceConfig?.baseUrlOverride?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: engine.getConnector(sourceId)?.metadata?.baseUrl?.trim()?.takeIf { it.isNotEmpty() }
+                        )?.let { raw -> runCatching { java.net.URL(raw) }.getOrNull() }
                     when (
                         val res = engine.getChapterPages(
                             sourceId = sourceId,
@@ -782,7 +788,11 @@ class DefaultOfflineDownloadManager(
                                 specs += object : PageFetchSpec {
                                     override val sourceHint: String = targetUrl
                                     override suspend fun fetchBytes(headers: Map<String, String>): ByteArray {
-                                        val canAttachSensitive = UrlSecurityPolicy.shouldAttachAuthorizationHeader(validatedUrl)
+                                        val canAttachSensitive = UrlSecurityPolicy.shouldAttachAuthorizationHeader(
+                                            targetUrl = validatedUrl,
+                                            originalUrl = sourceBaseUrl,
+                                            allowLocalCleartextHttp = allowLocalHttp
+                                        )
                                         val safeHeaders = if (canAttachSensitive) {
                                             headers
                                         } else {

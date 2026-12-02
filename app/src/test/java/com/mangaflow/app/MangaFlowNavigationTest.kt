@@ -96,7 +96,8 @@ class MangaFlowSecondaryRoutesTest {
                 MangaFlowApp(
                     currentThemeMode = ThemeMode.DARK,
                     onSelectThemeMode = {},
-                    appState = appState
+                    appState = appState,
+                    isPreviewShowcaseEnabled = true
                 )
             }
         }

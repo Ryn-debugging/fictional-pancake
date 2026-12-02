@@ -1,117 +1,86 @@
-# MangaFlow — Architecture Documentation
+# MangaFlow Architecture Overview (`v1.2.0`)
 
-## 1. Layered Architecture Overview
-
-MangaFlow enforces a clean, unidirectional **MVVM + Repository** architecture divided into four package layers under `com.mangaflow.app`:
-
-1. **`presentation/`** — Stateless Jetpack Compose screens, type-safe navigation (`MangaFlowNavHost`, `MangaFlowAppState`), and constructor-injected `ViewModel`s (`MainViewModel`, `HomeViewModel`, `LibraryViewModel`, `SearchViewModel`, `HistoryViewModel`, `MangaDetailViewModel`, `ReaderViewModel`, `SourceManagerViewModel`, `DownloadsViewModel`, `StatisticsViewModel`, `SettingsViewModel`) exposing immutable `StateFlow` state.
-2. **`domain/`** — Pure Kotlin domain models (`MangaSource`, `MangaItem`, `ChapterItem`, `ReadingHistoryItem`, `Category`, `DownloadItem`, `ReadingProgressRecord`, `CollectionStats`, `ImportSummary`, `ReaderPageSource`, `LibrarySortOption`, `MangaSortComparator`, `ReadingStatisticsSummary`, `SourceLibraryCount`, `DailyReadingBucket`), backup contracts (`domain/backup/`: `MangaFlowBackupPayload`, `BackupMergeStrategy`, `BackupPreview`, `BackupSummary`, `RestoreSummary`, `BackupRestoreRepository`), source domain contracts (`domain/source/`), and repository interfaces (`MangaSourceRepository`, `MangaRepository`, `ChapterRepository`, `ReadingProgressRepository`, `CategoryRepository`, `DownloadRepository`, `OfflineDownloadManager`, `SearchHistoryRepository`, `LocalImportRepository`, `ThemePreferencesRepository`). Completely free of Room, wire DTOs, or Android UI annotations.
-3. **`data/`** — Concrete offline-first Room `2.6.1` database (`MangaFlowDatabase`), 7 entities, SQL aggregate projections (`DatabaseProjections.kt`), 6 DAOs, explicit non-destructive `DatabaseMigrations`, pure Entity-to-Domain/UI mappers (`DatabaseMappers.kt`), Room-backed repository implementations, persistent `FileSearchHistoryRepository` and `PersistentUserPreferencesRepository` (atomic JSON under `filesDir`), `DefaultOfflineDownloadManager` (`data/download/`), `DefaultBackupRestoreRepository` (`data/backup/`), SAF local import pipeline (`SafLocalImportRepository`, `SafDocumentScanner`, `CbzArchiveInspector`, `ComicInfoMetadataParser`, `ThumbnailGenerator`), reader page streaming (`LocalChapterPageLoader`, `CbzPageFetcher`), and modular source engine (`data/source/`: `DefaultMangaSourceEngine`, `LocalMangaSourceConnector`, `AuthorizedJsonSourceConnector`, `SourceHttpTransport`, `UrlConnectionSourceHttpTransport`, `JsonCatalogDtos`, `SourceDtoMappers`).
-4. **`core/`** — Cross-cutting infrastructure:
-   - `core/common/`: `DispatcherProvider`, `AppResult`, `UiLoadState`.
-   - `core/util/`: `NaturalOrderComparator`, `FileFormatValidator` (extension + binary magic-byte header validation), `StorageSizeFormatter`.
-   - `core/di/`: Constructor-based `AppContainer`, `DefaultAppContainer`, and `AppViewModelProvider`.
-   - `core/designsystem/`: Material 3 `MangaFlowTheme` and reusable components (`MangaCoverArt`, `MangaGridCard`, `MangaListRowCard`, `ContinueReadingHeroCard`, `ReadingProgressBar`, `LoadingStateView`, `EmptyStateView`, `ErrorStateView`).
+**MangaFlow** (`com.mangaflow.app`) is an offline-first Android manga/webtoon reader and multi-source manager built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room SQLite**, **WorkManager**, and **Coil**.
 
 ---
 
-## 2. Multi-Source Room Database Schema (`MangaFlowDatabase` v2)
+## 1. Layered Architecture
 
-Exported schema JSON files are version-controlled under `app/schemas/com.mangaflow.app.data.local.database.MangaFlowDatabase/`.
-
-| Table | Entity | Primary Key | Key Constraints & Foreign Keys |
-| :--- | :--- | :--- | :--- |
-| `manga_sources` | `MangaSourceEntity` | `source_id` (`TEXT`) | Pre-seeded with `'LOCAL'` via `RoomDatabase.Callback`; supports future authorized remote sources (`is_enabled`, `kind`, `language_code`). |
-| `manga` | `MangaEntity` | `id` (`INTEGER` auto) | **`UNIQUE(source_id, source_manga_key)`** ensures source-scoped uniqueness without cross-source collisions; FK `source_id -> manga_sources(source_id)` `ON DELETE RESTRICT`. |
-| `chapters` | `ChapterEntity` | `id` (`INTEGER` auto) | **`UNIQUE(manga_id, source_chapter_key)`**; supports fractional `chapter_number` (`REAL`); FK `manga_id -> manga(id)` `ON DELETE CASCADE`. |
-| `reading_progress` | `ReadingProgressEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; tracks `current_page`, `total_pages`, `scroll_offset`, `is_completed`, `last_read_at`; FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
-| `categories` | `CategoryEntity` | `id` (`INTEGER` auto) | **`UNIQUE(name)`**; ordered by `sort_order`. |
-| `manga_categories` | `MangaCategoryCrossRef` | `(manga_id, category_id)` | Many-to-many junction with FKs to `manga` and `categories` `ON DELETE CASCADE`. |
-| `downloads` | `DownloadEntity` | `id` (`INTEGER` auto) | **`UNIQUE(chapter_id)`**; offline chapter download queue (`QUEUED`, `DOWNLOADING`, `PAUSED`, `COMPLETED`, `FAILED`, `CANCELED`) with FKs to `manga` and `chapters` `ON DELETE CASCADE`. |
-
-### Safe Non-Destructive Upserts & Migrations
-- DAOs perform transactional lookup-then-insert/update by composite source key (`upsertBySourceKey`) rather than `OnConflictStrategy.REPLACE` so existing surrogate IDs and child `reading_progress` / `chapters` rows are never accidentally wiped by `ON DELETE CASCADE`.
-- `MangaFlowDatabase` registers explicit migrations (`DatabaseMigrations.MIGRATION_1_2`) and **never** enables `fallbackToDestructiveMigration()`.
+- **Presentation Layer (`app/src/main/java/com/mangaflow/app/presentation/`)**
+  - Material 3 Jetpack Compose screens wired via type-safe Navigation routes (`MangaFlowNavHost`, `MangaFlowAppState`).
+  - Dedicated ViewModels exposing immutable `StateFlow` UI state (`ReaderViewModel`, `SourceManagerViewModel`, `MainViewModel`, and library/downloads/settings ViewModels).
+  - Adaptive navigation chrome hides the bottom navigation bar on immersive/full-screen routes, including `ReaderRoute` and `InAppBrowserRoute`.
+- **Domain Layer (`app/src/main/java/com/mangaflow/app/domain/`)**
+  - Source models, connector configuration models (`ConnectorConfigModels`), `SourceError` hierarchy (`Unauthorized`, `AccessBlocked`, `RateLimited`, `Timeout`, `NetworkError`, etc.), repository contracts (`MangaSourceRepository`), and reader session abstractions (`UiLoadState`).
+- **Data & Core Layers (`app/src/main/java/com/mangaflow/app/data/`, `app/src/main/java/com/mangaflow/app/core/`)**
+  - Offline-first Room persistence, local archive/folder importers, remote source connectors, Coil image loading pipeline, AES-GCM credential encryption, and WorkManager background workers.
 
 ---
 
-## 3. Local SAF Import & Page Streaming Pipeline (Phase 4 & ZIP Support)
+## 2. Multi-Source Room Database Schema (`MangaFlowDatabase` v5)
 
-1. **SAF Selection & Persistable Permissions (`SafDocumentScanner`):**
-   - Supports `ActivityResultContracts.OpenMultipleDocuments` (files: `.cbz`, `.zip`, `.jpg`/`.jpeg`, `.png`, `.webp`) and `ActivityResultContracts.OpenDocumentTree` (flat chapter folders or multi-chapter series directories), taking persistable read permissions (`takePersistableUriPermission`) where supported by the provider.
-2. **Binary Validation & Natural Ordering (`FileFormatValidator`, `NaturalOrderComparator`):**
-   - Verifies both file extension and binary magic-byte signatures (`PK\x03\x04` ZIP/CBZ, `FF D8 FF` JPEG, `89 50 4E 47` PNG, `RIFF....WEBP` WebP), filters OS junk entries (`__MACOSX`, `.DS_Store`, `Thumbs.db`), and sorts chapters/pages in natural alphanumeric order (`page_1`, `page_2`, `page_10`).
-3. **Streaming Archive Inspection & Metadata (`CbzArchiveInspector`, `ComicInfoMetadataParser`):**
-   - Streams `.cbz` and `.zip` archives via `ZipInputStream` without unpacking entire archives into memory, blocks zip-slip traversal paths, parses embedded `ComicInfo.xml` (`Series`, `Title`, `Number`, `Writer`, `Summary`, `Genre`) with hardened `DocumentBuilderFactory` XML parsing, and falls back gracefully to filename heuristics when XML is absent or malformed.
-4. **Memory-Safe Thumbnail Generation (`ThumbnailGenerator`):**
-   - Uses two-pass `BitmapFactory.Options` (`inJustDecodeBounds` + power-of-two `inSampleSize`) to write compact WebP cover thumbnails into `filesDir/thumbnails/` (excluded from cloud auto-backup).
-5. **On-Demand Reader Page Streaming (`LocalChapterPageLoader`, `CbzPageFetcher`, `DirectPageUriMapper`):**
-   - `LocalChapterPageLoader` prioritizes completed offline downloads from `DownloadRepository`, resolves `ChapterItem` sources (`CBZ`, `IMAGE_FOLDER`, `SINGLE_IMAGE`) into ordered `ReaderPageSource` descriptors (`ArchiveEntry`, `DirectUri`), and delegates non-downloaded `REMOTE` chapters to `MangaSourceEngine`, while `MangaFlowApplication` registers `DirectPageUriMapper` and `CbzPageFetcher.Factory` in its singleton Coil `ImageLoader`.
+- **Schema Version:** `5` (8 Room tables), with exported JSON schemas `2.json`–`5.json` under `app/schemas/.../MangaFlowDatabase/`.
+- **Explicit Migrations (`DatabaseMigrations`):** `MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, and `MIGRATION_4_5`.
+- **Key Entities & Evolution:**
+  - `manga_sources`: Extended across v3–v5 with `connector_type`, `allow_local_cleartext_http`, `timeout_millis`, `max_page_size`, `is_archived`, `connector_config_json`, and `use_webview_cookies`.
+  - `downloads`: Extended with `attempt_count` for background retry tracking (`ChapterDownloadWorker`).
+  - `watched_folders`: Tracks user-configured local library folders for local import/monitoring alongside manga, chapters, reading progress/history, and source catalog metadata.
 
 ---
 
-## 4. Reader Engine (Phase 5)
+## 3. Local Importer & Archive Handling
 
-- **Reading Modes & Direction (`ReaderScreen`, `ReaderPreferences`):**
-  - `ReaderMode.VERTICAL_SCROLL`: `LazyColumn` preserving `firstVisibleItemIndex` and `firstVisibleItemScrollOffset` in Room and restoring exact vertical scroll positions across restarts.
-  - `ReaderMode.HORIZONTAL_PAGER` & `ReaderMode.DOUBLE_PAGE`: Jetpack Compose `HorizontalPager` with RTL `reverseLayout` / LTR navigation, bidirectional sync with the page slider and Next/Previous buttons, plus left/center/right tap zones.
-- **Viewport Transforms & Controls (`ReaderScaleType`):**
-  - Pinch-to-zoom (`1f..4f`), pan clamping while zoomed, double-tap zoom toggle (`1f` <-> `2.25f`) with a floating `reader_reset_zoom_button`, `Fit screen` / `Fit width` scaling (`ReaderScaleType`), and immersive fullscreen mode via `WindowCompat.getInsetsController`.
-- **Chapter Switching & Resilience:**
-  - `ReaderViewModel` checks completed offline downloads before remote network fetches, resolves sorted `previousChapterId` and `nextChapterId`, coalesces `recordPageProgress(mangaId, chapterId, currentPage, totalPages, scrollOffset)`, and promotes `ReadingStatus.PLAN_TO_READ` to `ReadingStatus.READING`.
-  - `ReaderPageSheet` renders via Coil `SubcomposeAsyncImage` with bounded `(1080, 1600)` `Precision.INEXACT` adjacent-page preloading, per-page loading spinner, and inline error + retry button (`reader_page_error_$pageNumber`, `reader_page_retry_$pageNumber`).
+- **CBZ & Directory Support:** `CbzRandomAccess` provides O(1) indexed page entry lookup inside `.cbz` archives instead of linear ZIP scans.
+- **Watched Folders:** Scanned directories register local series and chapters cleanly in the local Room catalog with offline reading support.
 
 ---
 
-## 5. Modular Source Engine & Authorized Connectors (Phase 6)
+## 4. Reader & Webtoon Engine
 
-- **Domain/Data Isolation (`domain/source/` vs `data/source/`):**
-  - Domain contracts (`MangaSourceConnector`, `MangaSourceEngine`) operate strictly over pure Kotlin models (`SourceMetadata`, `SourceMangaIdentity`, `SourceConfiguration`, `SourceAvailabilityStatus`, `SourceError`, `CatalogMangaSummary`, `CatalogMangaDetails`, `CatalogChapter`, `CatalogPage`, `CatalogSearchPage`).
-  - Wire JSON DTOs (`JsonCatalogResponseDto`, `JsonMangaDto`, `JsonChapterDto`, `JsonPageListDto`, `JsonHealthDto`) stay confined to `data/source/dto/` and are strictly validated in `SourceDtoMappers`, rejecting missing required keys or malformed JSON with `SourceError.InvalidPayload`.
-- **Connectors & Transport:**
-  - `LocalMangaSourceConnector` exposes locally imported SAF manga, chapters, and pages through the identical `MangaSourceConnector` contract without hardcoding `LOCAL` logic in UI consumers.
-  - `AuthorizedJsonSourceConnector` connects **only** to official, explicitly permitted third-party JSON catalog endpoints over an injectable `SourceHttpTransport` (`UrlConnectionSourceHttpTransport`), enforcing explicit timeouts (`withTimeout` + `connectTimeout`/`readTimeout`) and mapping network, timeout, HTTP `401/403`, `404`, `4xx/5xx`, and disabled-source states into typed `SourceError` outcomes.
-  - MangaFlow strictly excludes HTML/web scraping, DRM circumvention, and authentication bypasses; third-party online catalogs require official/permitted JSON endpoints.
-- **Multi-Source Engine & Isolation (`DefaultMangaSourceEngine`):**
-  - Thread-safe registry (`ConcurrentHashMap` + `MutableStateFlow`) keeping built-in `LOCAL` permanently registered, synchronizing connectors into Room `manga_sources`, and caching fetched series + chapters non-destructively under `(sourceId, sourceMangaKey)` so identically keyed manga from distinct sources coexist independently.
-
----
-
-## 6. Unified Search, Categories & Source Manager (Phase 7)
-
-- **Persistent Search History (`SearchHistoryRepository`, `FileSearchHistoryRepository`):**
-  - Stores recent search queries in an atomic JSON file under `context.filesDir` (`search_history.json`) with case-insensitive deduplication, most-recent-first ordering, single-query removal, and full clear.
-- **Unified Search & Library Integration (`SearchViewModel`, `SearchScreen`, `LibraryScreen`, `MangaDetailScreen`):**
-  - Combines instant Room filtering (title, author, description, categories, source, reading status, favorites) with debounced/submitted remote search across enabled `AUTHORIZED_REMOTE` connectors while surfacing non-fatal per-source warnings cleanly.
-  - Supports deterministic sorting (`TITLE`, `LAST_READ`, `DATE_ADDED`, `UNREAD_COUNT`, `PROGRESS_DESC` via `MangaSortComparator`), custom category CRUD & assignment across Library and Detail screens, remote catalog inspection (`addToLibrary = false`), and explicit `"Add to Library"` / `"In Library"` controls on both Search cards and `MangaDetailScreen`.
-- **Source Manager (`SourceManagerViewModel`, `SourceManagerScreen`):**
-  - Accessible from both `SearchScreen` and `SettingsScreen` via `SourceManagerRoute`; displays source kind, language, base URL, live `SourceHealthState` badges, enable/disable switches (keeping built-in `LOCAL` always active), single/batch availability checks, and `"Add Authorized JSON Source"` registration.
+- **Reader Pipeline (`ReaderScreen`, `ReaderViewModel`):**
+  - Supports **Paged (LTR/RTL)** and **Webtoon** vertical strip modes with screen brightness dimmer, hardware volume-key navigation, and cover spread offset support.
+  - **Gapless Webtoon Layout:** Page aspect ratio bounds are expanded to `0.02f..10f` and cached via session `pageAspectRatios` to prevent tall webtoon strips from cropping or leaving side gaps, and to reduce post-decode layout jumps.
+  - **Safe Bitmap Decoding:** Decode requests enforce safe GPU texture bounds (`<= 4096 px`, `ORIGINAL` capped at `2048x4096`) with `allowHardware(false)` on tall strip rendering paths.
+  - **Scroll & Zoom Ergonomics:** Vertical scroll continues smoothly across zoomed panels via `dispatchRawDelta` overflow propagation; scroll offset/progress writes are throttled and deduplicated with `distinctUntilChanged()` (plus guarded teardown against concurrent DB close).
+  - **Clean Loading Transitions:** Remote chapter navigation surfaces `UiLoadState.Loading` cleanly without flashing placeholder pages while fetching.
+- **Image Pipeline (`MangaFlowApplication`, `RemoteSourceImageFetcher`):**
+  - `RemoteSourceImageFetcher` streams remote images incrementally via `downloadToStream` rather than buffering full images simultaneously in memory as byte arrays.
+  - Resolves cross-subdomain CDN requests safely via `isSameSiteOrRelatedHost` so `Referer` headers propagate to media CDN subdomains without leaking credentials to unrelated third-party hosts.
 
 ---
 
-## 7. Offline Downloads, Backup/Restore, Preferences & Statistics (Phase 8)
+## 5. Multi-Source Connector Engine, Security & In-App Browser
 
-- **Offline Chapter Download Manager (`OfflineDownloadManager`, `DefaultOfflineDownloadManager`, `DownloadsScreen`):**
-  - Extends `SourceHttpTransport` with `getBytes(...)`, persists chapter pages into `filesDir/downloads/manga_${mangaId}/chapter_${chapterId}/page_0001.<ext>`, prevents duplicate downloads across `QUEUED`/`DOWNLOADING`/`COMPLETED`, updates Room `DownloadRepository` page by page, and supports pause (preserving partial files), resume (skipping saved pages), cancel (removing partial files), retry, delete, thumbnail cache clearing, and delete-all confirmation.
-- **Offline-First Reader Resolution (`LocalChapterPageLoader`, `ReaderViewModel`):**
-  - Prioritizes completed offline downloads from `DownloadRepository` so downloaded remote chapters open and stream directly from `file://` URIs even when remote transports throw `IOException`.
-- **Persistent User Preferences & Non-Destructive Backup (`PersistentUserPreferencesRepository`, `DefaultBackupRestoreRepository`):**
-  - Atomically stores `ThemeMode` + `ReaderPreferences` in `filesDir/user_preferences.json`.
-  - Exports full `MangaFlowBackupPayload` (`schemaVersion = 1`, `appName = "MangaFlow"`), validates schema compatibility and payload integrity before touching Room, previews contents to the user via confirmation dialog in `SettingsScreen`, and restores via transactional `NON_DESTRUCTIVE_MERGE` keyed by `(sourceId, sourceMangaKey)` and `(sourceId, sourceMangaKey, sourceChapterKey)`.
-- **Reading & Collection Statistics (`StatisticsViewModel`, `StatisticsScreen`, `HomeScreen`):**
-  - Aggregates library totals, chapters completed, pages read, completion %, `ReadingStatus` counts, source distribution, offline storage footprint, and 7-day reading activity across `HomeScreen` and `StatisticsScreen`.
-
----
-
-## 8. Dependency Injection & Navigation
-
-- `DefaultAppContainer` lazily initializes `MangaFlowDatabase`, `PersistentUserPreferencesRepository`, all 6 Room repositories, `FileSearchHistoryRepository`, `ThumbnailGenerator`, `SafLocalImportRepository`, `LocalChapterPageLoader`, `SourceHttpTransport`, `DefaultMangaSourceEngine` (pre-registered with `LocalMangaSourceConnector`), `DefaultOfflineDownloadManager`, and `DefaultBackupRestoreRepository` onto `DispatcherProvider.io`.
-- `AppViewModelProvider.Factory` injects domain contracts into feature `ViewModel`s consumed by `MangaFlowNavHost` across `HomeRoute`, `LibraryRoute`, `SearchRoute`, `SettingsRoute`, `HistoryRoute`, `SourceManagerRoute`, `DownloadsRoute`, `StatisticsRoute`, `MangaDetailRoute(mangaId)`, and `ReaderRoute(mangaId, chapterId)`.
+- **Connectors (`DefaultMangaSourceEngine`, `SourceManagerScreen`, `SourceManagerViewModel`):**
+  - Built-in connectors & presets: `MangaDexSourceConnector`, `OpdsCatalogSourceConnector`, `CustomJsonMappingConnector`, and `HtmlSelectorSourceConnector`.
+  - **Strict Validation & Form Isolation:** Switching connector type chips cleanly resets stale presets, `sourceId`, `baseUrl`, and `useWebViewCookies`. Malformed JSON configs or invalid CSS selectors (`QueryParser`/`Selector`) surface explicit errors instead of falling back silently. Duplicate `sourceId` creation is rejected rather than overwriting existing sources, and `SaveSourceState` handles async persistence cleanly.
+  - **Webtoon HTML Extraction:** `HtmlSelectorSourceConnector` supports expanded lazy-load attributes (`data-src|data-lazy-src|data-original|data-url|src`) by default.
+- **Network Transport & Security (`SourceHttpTransport`, `UrlSecurityPolicy`, `network_security_config.xml`):**
+  - **Anti-Bot & Rate Limits:** Distinguishes real anti-bot gates from harmless scripts on HTTP `200` (`detectAntiBotChallengeReason`) and maps HTTP `429` with `Retry-After` parsing (`parseRetryAfterSeconds`) to `SourceError.RateLimited`.
+  - **Honest Client Identity:** Sends `User-Agent: MangaFlow/1.2.0 (Android)` (`BuildConfig.VERSION_NAME`) without browser spoofing.
+  - **Opt-In Local LAN HTTP Support:** `network_security_config.xml` permits cleartext HTTP while `UrlSecurityPolicy` strictly enforces HTTPS by default and permits cleartext HTTP, same-origin `Authorization` headers, and cookies only for explicitly opted-in private/LAN hosts (e.g., Komga/Kavita/LANraragi on `192.168.x.x`).
+  - **Encrypted Credentials:** Sensitive API keys and tokens are stored using AES-GCM (`SourceCredentialStore`) with `runCatching`-guarded persistence.
+- **In-App Browser (`InAppBrowserScreen`):**
+  - Renders with third-party cookies disabled (`setAcceptThirdPartyCookies(this, false)`) and hides the bottom navigation bar (`MangaFlowAppState.shouldShowBottomBar`) for unobstructed authentication/troubleshooting flows.
 
 ---
 
-## 9. Release Pipeline, R8 Shrinking & Cloud Auto-Backup Rules (Phase 9)
+## 6. Downloads & Background Sync (`WorkManager`)
 
-- **R8 & Resource Shrinking (`app/build.gradle.kts`, `app/proguard-rules.pro`):** Release builds (`versionName = "1.0.0"`, `versionCode = 100`) enable `isMinifyEnabled = true` and `isShrinkResources = true` (~`2.0 MB` release APK vs `19 MB` debug APK), preserving Kotlinx Serialization `@Serializable` route/backup/catalog serializers, Room entities/projections/enums, and Coil custom image pipeline components.
-- **Keystore Signing Support:** Automatically binds a `release` signing config when `MANGAFLOW_KEYSTORE_PATH`, `MANGAFLOW_KEYSTORE_PASSWORD`, `MANGAFLOW_KEY_ALIAS`, and `MANGAFLOW_KEY_PASSWORD` are supplied via environment variables or Gradle properties.
-- **Android Cloud Backup Hygiene (`backup_rules.xml`, `data_extraction_rules.xml`):** Includes the Room SQLite database and lightweight JSON preference/history files while excluding `thumbnails/` and `downloads/` directories so regenerable image caches never bloat cloud backups or device transfers.
+- **Chapter Downloads (`ChapterDownloadWorker`):** Handles queued chapter downloads with retry accounting (`attempt_count`), notification permission gating, and local file management.
+- **Library Updates (`LibraryUpdateWorker`, `UpdateNotifications`):**
+  - Skips archived (`isArchived`), disabled, and unregistered sources before counting toward the per-run batch limit.
+  - Enforces polite scraping hygiene: `500 ms` pacing delay (`requestDelayMillis`) between remote manga requests and a `30`-item cap per sync run (`maxRemoteMangaPerRun`).
+  - Implements a per-source circuit breaker on `Unauthorized`, `AccessBlocked`, and `RateLimited` failures, updates source availability immediately via `DefaultMangaSourceEngine.recordFailureAvailability`, surfaces actionable status notifications (`ACTION_REQUIRED_NOTIFICATION_ID = 5002` / `notifySourceActionRequired`), and exports structured WorkManager output keys (`KEY_ATTEMPTED_REMOTE`, `KEY_NEW_CHAPTERS`, `KEY_AUTH_BLOCKED_SOURCES`, `KEY_RATE_LIMITED_SOURCES`, `KEY_LAST_SYNC_ERROR`).
+
+---
+
+## 7. Release Pipeline & Legal Compliance
+
+- **Versioning (`app/build.gradle.kts`):** `versionName = "1.2.0"`, `versionCode = 120` (`minSdk = 26`, `targetSdk = 35`, `compileSdk = 35`).
+- **Build Variants:**
+  - `release`: Production R8 minified & resource-shrunk APK (`~2.4 MiB`), signed with a private release keystore before public distribution.
+  - `releaseLocal`: Minified local sideload testing build signed with the debug keystore — **strictly for local testing, never for public release**.
+  - `debug`: Unminified local development APK (`~19.3 MiB`).
+- **Runtime Profile Delivery:** Bundles `androidx.profileinstaller` without claiming a custom app-specific Baseline Profile file.
+- **Legal Documentation:** Repository root includes Apache-2.0 [`LICENSE`](LICENSE), [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md), and [`DISCLAIMER.md`](DISCLAIMER.md), mirrored in-app via `settings_about_body`.

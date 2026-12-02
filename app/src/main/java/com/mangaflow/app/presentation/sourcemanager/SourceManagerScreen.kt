@@ -58,9 +58,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +87,7 @@ import com.mangaflow.app.core.security.UrlSecurityPolicy
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.model.SourceKind
 import com.mangaflow.app.domain.model.ThemeMode
+import com.mangaflow.app.domain.source.ConnectorConfigValidator
 import com.mangaflow.app.domain.source.SourceAvailabilityStatus
 import com.mangaflow.app.domain.source.SourceCatalogEntry
 import com.mangaflow.app.domain.source.SourceConfiguration
@@ -112,6 +115,7 @@ fun SourceManagerScreen(
     onSaveRemoteSource: ((draft: RemoteSourceFormDraft, isEdit: Boolean) -> Boolean)? = null,
     onTestConnection: (RemoteSourceFormDraft) -> Unit = {},
     onResetConnectionTest: () -> Unit = {},
+    onResetSaveState: () -> Unit = {},
     onRequestDeleteSource: (sourceId: String) -> Unit = {},
     onConfirmDeleteSource: (SourceDeleteMode) -> Unit = {},
     onDismissDeleteDialog: () -> Unit = {},
@@ -127,35 +131,59 @@ fun SourceManagerScreen(
     val editingEntry = editingSourceId?.let { targetId ->
         successState?.entries?.firstOrNull { it.metadata.sourceId == targetId }
     }
+    val existingSourceIds = remember(successState?.entries) {
+        successState?.entries?.map { it.metadata.sourceId }?.toSet().orEmpty()
+    }
+    val saveState = successState?.saveState ?: SaveSourceState.Idle
+
+    LaunchedEffect(saveState, showEditorDialog) {
+        if (showEditorDialog && saveState is SaveSourceState.Saved) {
+            showEditorDialog = false
+            editingSourceId = null
+            onResetConnectionTest()
+            onResetSaveState()
+        }
+    }
 
     if (showEditorDialog) {
         key(editingSourceId ?: "__NEW__") {
             RemoteSourceEditorDialog(
                 editingEntry = editingEntry,
+                existingSourceIds = existingSourceIds,
                 connectionTestState = successState?.connectionTestState ?: ConnectionTestState.Idle,
-                onTestConnection = onTestConnection,
+                saveState = saveState,
+                onTestConnection = { draft ->
+                    onResetSaveState()
+                    onTestConnection(draft)
+                },
+                onResetConnectionTest = onResetConnectionTest,
+                onResetSaveState = onResetSaveState,
                 onConfirm = { draft, isEdit ->
-                    val saved = if (onSaveRemoteSource != null) {
+                    if (onSaveRemoteSource != null) {
                         onSaveRemoteSource(draft, isEdit)
                     } else {
-                        onAddCustomJsonSource(
+                        val saved = onAddCustomJsonSource(
                             draft.sourceId,
                             draft.name,
                             draft.baseUrl,
                             draft.languageCode,
                             draft.allowLocalCleartextHttp
                         )
-                    }
-                    if (saved) {
-                        showEditorDialog = false
-                        editingSourceId = null
-                        onResetConnectionTest()
+                        if (saved) {
+                            showEditorDialog = false
+                            editingSourceId = null
+                            onResetConnectionTest()
+                            onResetSaveState()
+                        }
                     }
                 },
                 onDismiss = {
-                    showEditorDialog = false
-                    editingSourceId = null
-                    onResetConnectionTest()
+                    if (saveState !is SaveSourceState.Saving) {
+                        showEditorDialog = false
+                        editingSourceId = null
+                        onResetConnectionTest()
+                        onResetSaveState()
+                    }
                 }
             )
         }
@@ -215,6 +243,7 @@ fun SourceManagerScreen(
                 onClick = {
                     editingSourceId = null
                     onResetConnectionTest()
+                    onResetSaveState()
                     showEditorDialog = true
                 },
                 icon = {
@@ -337,6 +366,7 @@ fun SourceManagerScreen(
                                     onPrimaryAction = {
                                         editingSourceId = null
                                         onResetConnectionTest()
+                                        onResetSaveState()
                                         showEditorDialog = true
                                     }
                                 )
@@ -370,6 +400,7 @@ fun SourceManagerScreen(
                                         onEditSource = {
                                             editingSourceId = entry.metadata.sourceId
                                             onResetConnectionTest()
+                                            onResetSaveState()
                                             showEditorDialog = true
                                         },
                                         onDeleteSource = {
@@ -679,7 +710,7 @@ private fun SourceCatalogEntryCard(
                 Text(
                     text = statusMsg,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (healthState == SourceHealthState.BLOCKED) {
+                    color = if (healthState == SourceHealthState.BLOCKED || healthState == SourceHealthState.RATE_LIMITED) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -709,6 +740,7 @@ private fun SourceHealthBadge(
         SourceHealthState.TIMEOUT,
         SourceHealthState.UNAUTHORIZED,
         SourceHealthState.BLOCKED,
+        SourceHealthState.RATE_LIMITED,
         SourceHealthState.INVALID_RESPONSE,
         SourceHealthState.ERROR ->
             MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
@@ -738,13 +770,18 @@ private fun SourceHealthBadge(
 @Composable
 private fun RemoteSourceEditorDialog(
     editingEntry: SourceCatalogEntry?,
+    existingSourceIds: Set<String> = emptySet(),
     connectionTestState: ConnectionTestState,
+    saveState: SaveSourceState = SaveSourceState.Idle,
     onTestConnection: (RemoteSourceFormDraft) -> Unit,
+    onResetConnectionTest: () -> Unit = {},
+    onResetSaveState: () -> Unit = {},
     onConfirm: (draft: RemoteSourceFormDraft, isEdit: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val isEdit = editingEntry != null
     val hasExistingApiKey = editingEntry?.hasApiKey == true
+    val isSaving = saveState is SaveSourceState.Saving
 
     var sourceId by rememberSaveable { mutableStateOf(editingEntry?.metadata?.sourceId ?: "") }
     var name by rememberSaveable { mutableStateOf(editingEntry?.metadata?.name ?: "") }
@@ -801,6 +838,9 @@ private fun RemoteSourceEditorDialog(
         if (cleanId.any { it.isWhitespace() || it.code < 0x20 } || cleanId.length > 64) {
             return null to "Source ID must not contain whitespace and must be <= 64 characters"
         }
+        if (!isEdit && existingSourceIds.any { it.equals(cleanId, ignoreCase = true) }) {
+            return null to "Source ID '$cleanId' already exists. Edit the existing source or use a different ID."
+        }
         val urlValidation = UrlSecurityPolicy.validateRemoteEndpointUrl(
             rawUrl = cleanUrl,
             allowLocalCleartextHttp = effectiveAllowLocalHttp
@@ -811,6 +851,21 @@ private fun RemoteSourceEditorDialog(
         val authValidation = UrlSecurityPolicy.validateAuthorizationHeaderInput(apiKeyInput)
         if (authValidation is AppResult.Error) {
             return null to authValidation.message
+        }
+        val effectiveConfigJson = when (
+            val configValidation = ConnectorConfigValidator.validate(
+                connectorType = selectedConnectorType,
+                rawJson = connectorConfigJson
+            )
+        ) {
+            is AppResult.Error -> return null to configValidation.message
+            is AppResult.Success -> configValidation.data
+        }
+        val effectiveUseWebViewCookies = when (selectedConnectorType) {
+            com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR,
+            com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON,
+            com.mangaflow.app.domain.model.SourceConnectorType.OPDS_CATALOG -> useWebViewCookies
+            else -> false
         }
         val parsedTimeout = timeoutText.trim().toLongOrNull()
         if (parsedTimeout == null || parsedTimeout !in 1_000L..60_000L) {
@@ -830,8 +885,8 @@ private fun RemoteSourceEditorDialog(
             allowLocalCleartextHttp = effectiveAllowLocalHttp,
             timeoutMillis = parsedTimeout,
             maxPageSize = parsedPageSize,
-            connectorConfigJson = connectorConfigJson.trim().takeIf { it.isNotEmpty() },
-            useWebViewCookies = useWebViewCookies,
+            connectorConfigJson = effectiveConfigJson,
+            useWebViewCookies = effectiveUseWebViewCookies,
             apiKeyInput = apiKeyInput,
             clearSavedApiKey = clearSavedApiKey && apiKeyInput.isBlank(),
             hasExistingApiKey = hasExistingApiKey
@@ -839,7 +894,7 @@ private fun RemoteSourceEditorDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth()
@@ -890,31 +945,48 @@ private fun RemoteSourceEditorDialog(
                         val selected = selectedConnectorType == typeOption
                         androidx.compose.material3.FilterChip(
                             selected = selected,
-                            enabled = !isEdit,
+                            enabled = !isEdit && !isSaving,
                             onClick = {
-                                connectorTypeName = typeOption.name
-                                if (!isEdit) {
+                                if (!isEdit && typeOption != selectedConnectorType) {
+                                    val previousType = selectedConnectorType
+                                    connectorTypeName = typeOption.name
+                                    validationError = null
+                                    onResetConnectionTest()
+                                    onResetSaveState()
+
+                                    if (previousType == com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API) {
+                                        if (sourceId.trim() == "mangadex") sourceId = ""
+                                        if (name.trim() == "MangaDex") name = ""
+                                        if (baseUrl.trim() == "https://api.mangadex.org") baseUrl = ""
+                                    }
+
                                     when (typeOption) {
                                         com.mangaflow.app.domain.model.SourceConnectorType.MANGADEX_API -> {
                                             if (sourceId.isBlank()) sourceId = "mangadex"
                                             if (name.isBlank()) name = "MangaDex"
-                                            if (baseUrl.isBlank()) baseUrl = "https://api.mangadex.org"
+                                            if (baseUrl.isBlank()) {
+                                                baseUrl = "https://api.mangadex.org"
+                                                allowLocalHttp = false
+                                            }
+                                            connectorConfigJson = ""
+                                            showAdvancedConfig = false
                                             useWebViewCookies = false
                                         }
                                         com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR -> {
-                                            if (connectorConfigJson.isBlank()) {
-                                                connectorConfigJson = com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
-                                            }
-                                            useWebViewCookies = true
+                                            connectorConfigJson = com.mangaflow.app.domain.source.HtmlSelectorConfig.DEFAULT_PRESET.toJsonString()
                                             showAdvancedConfig = true
+                                            useWebViewCookies = true
                                         }
                                         com.mangaflow.app.domain.model.SourceConnectorType.CUSTOM_JSON -> {
-                                            if (connectorConfigJson.isBlank()) {
-                                                connectorConfigJson = com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
-                                            }
+                                            connectorConfigJson = com.mangaflow.app.domain.source.CustomJsonMappingConfig.DEFAULT_PRESET.toJsonString()
                                             showAdvancedConfig = true
+                                            useWebViewCookies = false
                                         }
-                                        else -> Unit
+                                        else -> {
+                                            connectorConfigJson = ""
+                                            showAdvancedConfig = false
+                                            useWebViewCookies = false
+                                        }
                                     }
                                 }
                             },
@@ -926,8 +998,14 @@ private fun RemoteSourceEditorDialog(
 
                 OutlinedTextField(
                     value = sourceId,
-                    onValueChange = { if (!isEdit) sourceId = it },
-                    enabled = !isEdit,
+                    onValueChange = {
+                        if (!isEdit) {
+                            sourceId = it
+                            validationError = null
+                            onResetSaveState()
+                        }
+                    },
+                    enabled = !isEdit && !isSaving,
                     label = { Text(text = "Source ID (e.g. mangadex, komga)") },
                     singleLine = true,
                     modifier = Modifier
@@ -936,7 +1014,12 @@ private fun RemoteSourceEditorDialog(
                 )
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        validationError = null
+                        onResetSaveState()
+                    },
+                    enabled = !isSaving,
                     label = { Text(text = "Display Name") },
                     singleLine = true,
                     modifier = Modifier
@@ -954,11 +1037,15 @@ private fun RemoteSourceEditorDialog(
                     ) {
                         Checkbox(
                             checked = useWebViewCookies,
-                            onCheckedChange = { useWebViewCookies = it },
+                            onCheckedChange = {
+                                useWebViewCookies = it
+                                onResetSaveState()
+                            },
+                            enabled = !isSaving,
                             modifier = Modifier.testTag("source_add_use_cookies_checkbox")
                         )
                         Text(
-                            text = "Forward In-App Browser session cookies (same-origin HTTPS login)",
+                            text = "Forward In-App Browser session cookies (same-origin)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -995,7 +1082,10 @@ private fun RemoteSourceEditorDialog(
                                     else -> ""
                                 }
                                 showAdvancedConfig = true
+                                validationError = null
+                                onResetSaveState()
                             },
+                            enabled = !isSaving,
                             modifier = Modifier.testTag("source_add_load_preset_button")
                         ) {
                             Text(text = "Default Preset")
@@ -1005,7 +1095,12 @@ private fun RemoteSourceEditorDialog(
                     if (showAdvancedConfig) {
                         OutlinedTextField(
                             value = connectorConfigJson,
-                            onValueChange = { connectorConfigJson = it },
+                            onValueChange = {
+                                connectorConfigJson = it
+                                validationError = null
+                                onResetSaveState()
+                            },
+                            enabled = !isSaving,
                             label = {
                                 Text(
                                     text = if (selectedConnectorType == com.mangaflow.app.domain.model.SourceConnectorType.HTML_SELECTOR) {
@@ -1025,7 +1120,12 @@ private fun RemoteSourceEditorDialog(
                 }
                 OutlinedTextField(
                     value = baseUrl,
-                    onValueChange = { baseUrl = it },
+                    onValueChange = {
+                        baseUrl = it
+                        validationError = null
+                        onResetSaveState()
+                    },
+                    enabled = !isSaving,
                     label = { Text(text = "Base URL (https://...)") },
                     singleLine = true,
                     modifier = Modifier
@@ -1039,11 +1139,16 @@ private fun RemoteSourceEditorDialog(
                     ) {
                         Checkbox(
                             checked = allowLocalHttp,
-                            onCheckedChange = { allowLocalHttp = it },
+                            onCheckedChange = {
+                                allowLocalHttp = it
+                                validationError = null
+                                onResetSaveState()
+                            },
+                            enabled = !isSaving,
                             modifier = Modifier.testTag("source_add_allow_local_http_checkbox")
                         )
                         Text(
-                            text = "Allow local HTTP (localhost/LAN only; no API key sent)",
+                            text = "Allow local HTTP (localhost/LAN only; sends auth/cookies only on opted-in local network)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1051,7 +1156,11 @@ private fun RemoteSourceEditorDialog(
                 }
                 OutlinedTextField(
                     value = languageCode,
-                    onValueChange = { languageCode = it },
+                    onValueChange = {
+                        languageCode = it
+                        onResetSaveState()
+                    },
+                    enabled = !isSaving,
                     label = { Text(text = "Language Code (e.g. en)") },
                     singleLine = true,
                     modifier = Modifier
@@ -1065,7 +1174,10 @@ private fun RemoteSourceEditorDialog(
                         if (it.isNotBlank()) {
                             clearSavedApiKey = false
                         }
+                        validationError = null
+                        onResetSaveState()
                     },
+                    enabled = !isSaving,
                     label = {
                         Text(
                             text = if (isEdit && hasExistingApiKey) {
@@ -1118,7 +1230,9 @@ private fun RemoteSourceEditorDialog(
                                 if (checked) {
                                     apiKeyInput = ""
                                 }
+                                onResetSaveState()
                             },
+                            enabled = !isSaving,
                             modifier = Modifier.testTag("source_edit_clear_api_key_checkbox")
                         )
                         Text(
@@ -1133,7 +1247,11 @@ private fun RemoteSourceEditorDialog(
                     (apiKeyInput.isNotBlank() || (isEdit && hasExistingApiKey && !clearSavedApiKey))
                 ) {
                     Text(
-                        text = "Security notice: Authorization headers are only transmitted over HTTPS and will be omitted for HTTP cleartext URLs.",
+                        text = if (allowLocalHttp) {
+                            "LAN notice: Credentials and browser cookies will be transmitted over HTTP to your opted-in local/LAN host only."
+                        } else {
+                            "Security notice: Enable local HTTP opt-in to send credentials or requests to this local/LAN HTTP URL."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.testTag("source_dialog_http_auth_warning")
@@ -1146,7 +1264,12 @@ private fun RemoteSourceEditorDialog(
                 ) {
                     OutlinedTextField(
                         value = timeoutText,
-                        onValueChange = { timeoutText = it },
+                        onValueChange = {
+                            timeoutText = it
+                            validationError = null
+                            onResetSaveState()
+                        },
+                        enabled = !isSaving,
                         label = { Text(text = "Timeout (ms)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1156,7 +1279,12 @@ private fun RemoteSourceEditorDialog(
                     )
                     OutlinedTextField(
                         value = pageSizeText,
-                        onValueChange = { pageSizeText = it },
+                        onValueChange = {
+                            pageSizeText = it
+                            validationError = null
+                            onResetSaveState()
+                        },
+                        enabled = !isSaving,
                         label = { Text(text = "Page Size") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1181,7 +1309,7 @@ private fun RemoteSourceEditorDialog(
                                 onTestConnection(draft)
                             }
                         },
-                        enabled = connectionTestState !is ConnectionTestState.Testing,
+                        enabled = !isSaving && connectionTestState !is ConnectionTestState.Testing,
                         modifier = Modifier.testTag("source_dialog_test_connection_button")
                     ) {
                         if (connectionTestState is ConnectionTestState.Testing) {
@@ -1220,7 +1348,8 @@ private fun RemoteSourceEditorDialog(
 
                 }
 
-                validationError?.let { err ->
+                val displayedError = validationError ?: (saveState as? SaveSourceState.Error)?.message
+                displayedError?.let { err ->
                     Text(
                         text = err,
                         style = MaterialTheme.typography.bodySmall,
@@ -1241,13 +1370,27 @@ private fun RemoteSourceEditorDialog(
                         onConfirm(draft, isEdit)
                     }
                 },
+                enabled = !isSaving,
                 modifier = Modifier.testTag("source_add_confirm_button")
             ) {
-                Text(text = if (isEdit) "Save Changes" else "Register")
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "Saving…")
+                } else {
+                    Text(text = if (isEdit) "Save Changes" else "Register")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isSaving
+            ) {
                 Text(text = "Cancel")
             }
         }

@@ -1,56 +1,45 @@
-# MangaFlow v1.0.0 — Release Notes
+# MangaFlow v1.2.0 — Release Notes
 
-**Release Date:** 2026-11-28  
+**Release Date:** 2026-12-02  
 **Application ID:** `com.mangaflow.app`  
-**Version:** `1.0.0` (`versionCode = 100`)  
+**Version:** `1.2.0` (`versionCode = 120`)  
 **Android Compatibility:** Android 8.0 (`minSdk = 26`) through Android 15 (`targetSdk = 35`)  
 
 ---
 
-## Highlights of MangaFlow v1.0.0
+## Highlights of MangaFlow v1.2.0
 
-### 1. Local-First Manga & Comic Import (SAF)
-- Import `.cbz` and `.zip` archives, standalone or batch `.jpg`/`.jpeg`/`.png`/`.webp` images, single-chapter image folders, and multi-chapter series directories using the Android Storage Access Framework (`OpenMultipleDocuments` & `OpenDocumentTree`).
-- Automatic `ComicInfo.xml` metadata extraction (`Series`, `Title`, `Number`, `Writer`, `Summary`, `Genre` -> categories) with filename heuristics fallback.
-- Binary magic-byte header verification, zip-slip protection, OS junk filtering (`__MACOSX`, `.DS_Store`, `Thumbs.db`), and memory-safe WebP cover thumbnail generation.
+### 1. Local-First Manga & Comic Import (SAF + Watched Folders)
+- Import `.cbz` and `.zip` archives, standalone or batch `.jpg`/`.jpeg`/`.png`/`.webp` images, single-chapter folders, and multi-chapter series directories using Android SAF (`OpenMultipleDocuments` & `OpenDocumentTree`).
+- Incremental **Watched Folders** scanning detects new archives automatically without duplicating existing chapters.
+- Automatic `ComicInfo.xml` metadata extraction, binary magic-byte header validation, zip-slip protection, OS junk filtering, and memory-safe WebP cover thumbnail generation.
 
-### 2. Full-Featured Manga Reader Engine
-- **Reading Modes:** Smooth Vertical Scroll (with exact `scrollOffset` restoration), Horizontal Pager (`RTL` Manga & `LTR` Comic directions), Single Page, and Double-Page Spreads.
-- **Viewport Controls:** Pinch-to-zoom (`1x–4x`), pan clamping, double-tap quick zoom (`1x <-> 2.25x`), `Fit screen` / `Fit width` scaling, custom canvas tones (`Obsidian`, `Pure Black`, `Warm Paper`), and immersive fullscreen mode.
-- **Seamless Continuity:** Automatic page & scroll-offset progress saving, `Prev Ch` / `Next Ch` switching, bounded adjacent-page preloading, and retryable per-page error states without unpacking entire archives into memory.
+### 2. Webtoon-Ready Reader Engine & Memory Optimization
+- **Reading Modes:** Smooth Vertical Scroll (gapless webtoon option, wide `0.02f..10f` strip aspect ratio support without clipping or side gaps, aspect-ratio caching across item recycling, throttled/settled scroll-offset persistence), Horizontal Pager (`RTL`/`LTR`), Double-Page Spreads (with cover offset), pinch/double-tap zoom (with unlocked vertical webtoon scrolling), screen dimmer, and volume-key paging.
+- **GPU & RAM Safety:** Bounded decode sizes (`4096 px` max webtoon height, `2048 x 4096` cap on `ORIGINAL`), `allowHardware(false)` on Coil `ImageLoader` and reader requests, honest `UiLoadState.Loading` while resolving live chapters (no 24-page dummy flash), and direct streaming downloads to Coil `DiskCache`.
 
-### 3. Unified Multi-Source Library, Search & Source Manager
-- Unified Room v2 database supporting built-in `Local Storage` (`LOCAL`) alongside pluggable **Authorized JSON Catalog Connectors** (`AuthorizedJsonSourceConnector`) with strict source-scoped `(sourceId, sourceMangaKey)` isolation.
-- Instant local search + concurrent search across enabled authorized sources, persistent recent search history, smart title/author/category suggestions, custom category creation & assignment, deterministic sorting, and a dedicated **Source Manager** screen with live connection health checks.
-- **Strict Content Policy:** Zero unauthorized web scraping, zero DRM circumvention, and zero access-control bypass.
+### 3. Unified Source Manager, LAN Support & Resilient Connectors
+- **Room v5 Multi-Source Database:** 8 tables with explicit non-destructive migrations (`MIGRATION_1_2` through `MIGRATION_4_5`), `Local Storage` built-in connector, plus **MangaDex API**, **OPDS 1.2**, **Custom JSON Mapping**, **Authorized JSON**, and **HTML Selector** presets.
+- **Form & Persistence Integrity:** Switching connector chips resets previous presets/MangaDex defaults/cookie flags cleanly, strict JSON & CSS selector syntax validation rejects invalid configs explicitly, duplicate `sourceId` checks prevent silent overwrites, and credential persistence failures never crash `SourceManagerViewModel`.
+- **Self-Hosted LAN & CDN Interoperability:** Opt-in cleartext HTTP supports RFC1918 LAN servers (`http://192.168.x.x` Komga/Kavita/LANraragi) with origin-scoped `Authorization` and WebView cookies, while related CDN subdomains receive clean origin `Referer` headers without leaking credentials.
+- **Honest Anti-Bot & Rate Limit Handling:** Eliminates HTTP 200 anti-bot false positives on pages embedding comment/login CAPTCHA widgets, classifies HTTP `429` as typed `SourceError.RateLimited` (parsing numeric and HTTP-date `Retry-After` headers), and identifies requests with `User-Agent: MangaFlow/1.2.0 (Android)` without browser UA spoofing.
 
-### 4. Offline Chapter Downloads, Non-Destructive Backup & Reading Statistics
-- **Offline Downloads:** Page-by-page chapter download manager with duplicate prevention, pause/resume (skipping already saved pages), cancel cleanup, retry, storage footprint breakdown, and automatic offline-first playback in the Reader.
-- **Safe JSON Backup & Restore:** Schema-validated (`schemaVersion = 1`) backup export and restore with preview confirmation dialog and transactional `NON_DESTRUCTIVE_MERGE` so existing user data is never silently overwritten.
-- **Reading Insights:** Real-time library totals, completion rate, status & source distributions, 7-day reading activity chart, and chronological reading history.
+### 4. Hardened Background Worker & In-App Browser
+- **`LibraryUpdateWorker`:** Skips archived/removed/disabled sources, enforces inter-request delays and per-run batch limits, circuit-breaks failing sources, updates health states, and surfaces auth/block warnings instead of silently swallowing errors.
+- **`InAppBrowserScreen`:** Runs fullscreen (bottom navigation bar hidden), disables third-party cookies (`setAcceptThirdPartyCookies(..., false)`), blocks `file://` and unsafe schemes, and restricts cookie forwarding to exact same-origin URLs when opted in.
+
+### 5. Legal & Privacy Transparency
+- Added [LICENSE](LICENSE) (Apache 2.0), [PRIVACY_POLICY.md](PRIVACY_POLICY.md), and [DISCLAIMER.md](DISCLAIMER.md).
 
 ---
 
-## Verified Build Artifacts
+## Verified Build Artifacts (`v1.2.0`)
 
-- **Debug APK (Signed, immediately installable on devices/emulators):**
-  `app/build/outputs/apk/debug/app-debug.apk` (`19,091,766` bytes / `19 MB`)
-- **Release APK (R8-minified & resource-shrunk):**
-  `app/build/outputs/apk/release/app-release-unsigned.apk` (`2,036,445` bytes / `2.0 MB`)
+- **Debug APK (Signed for development & testing):**
+  `app/build/outputs/apk/debug/app-debug.apk` (`20,198,345` bytes / `19.3 MiB`)  
+  SHA-256: `e11877698411c81ff55047e83ac2fc8180a7dcd1175434d00ee0830e185cf584`
+- **Release APK (R8-minified & resource-shrunk, `assembleRelease`):**
+  `app/build/outputs/apk/release/app-release-unsigned.apk` (`2,515,843` bytes / `2.4 MiB`)  
+  SHA-256: `9999a0fbe5b6f41f097fb6a8e61e9ee94bfa41aef616a994879a7eb03066228f`
 
-### Building & Signing a Production Release APK
-To produce a signed `app/build/outputs/apk/release/app-release.apk`, supply your Android keystore credentials via environment variables (or `gradle.properties`) and run `./gradlew assembleRelease`:
-
-```bash
-export MANGAFLOW_KEYSTORE_PATH="/path/to/release-keystore.jks"
-export MANGAFLOW_KEYSTORE_PASSWORD="your_store_password"
-export MANGAFLOW_KEY_ALIAS="mangaflow"
-export MANGAFLOW_KEY_PASSWORD="your_key_password"
-
-./gradlew assembleRelease
-```
-
-### Installing via ADB
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
+> **Release Signing Notice:** Public releases **must** use `assembleRelease` signed with a private release keystore (`MANGAFLOW_KEYSTORE_*` or `keystore.properties`). `releaseLocal` is debug-signed exclusively for local developer testing.

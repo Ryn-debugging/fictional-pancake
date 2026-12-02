@@ -17,8 +17,8 @@ android {
         applicationId = "com.mangaflow.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 120
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -75,6 +75,7 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // Local developer sideload testing only (debug-signed); do not distribute publicly.
         create("releaseLocal") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")

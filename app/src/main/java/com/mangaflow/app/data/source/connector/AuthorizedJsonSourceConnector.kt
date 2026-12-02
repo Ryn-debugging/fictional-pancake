@@ -298,7 +298,12 @@ class AuthorizedJsonSourceConnector(
     private fun buildHeaders(config: SourceConfiguration, targetUrl: URL): Map<String, String> =
         buildMap {
             put("Accept", "application/json")
-            if (UrlSecurityPolicy.shouldAttachAuthorizationHeader(targetUrl)) {
+            if (
+                UrlSecurityPolicy.shouldAttachAuthorizationHeader(
+                    targetUrl = targetUrl,
+                    allowLocalCleartextHttp = config.allowLocalCleartextHttp
+                )
+            ) {
                 config.apiKeyHeader?.trim()?.takeIf { it.isNotEmpty() }?.let { token ->
                     put("Authorization", token)
                 }

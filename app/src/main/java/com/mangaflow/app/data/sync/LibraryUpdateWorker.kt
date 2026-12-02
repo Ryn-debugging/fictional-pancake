@@ -5,17 +5,20 @@ import android.net.Uri
 import androidx.annotation.VisibleForTesting
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.mangaflow.app.MangaFlowApplication
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.domain.model.MangaSource
 import com.mangaflow.app.domain.repository.ChapterRepository
 import com.mangaflow.app.domain.repository.LocalImportRepository
 import com.mangaflow.app.domain.repository.MangaRepository
+import com.mangaflow.app.domain.repository.MangaSourceRepository
 import com.mangaflow.app.domain.repository.ThemePreferencesRepository
 import com.mangaflow.app.domain.repository.WatchedFolderRepository
 import com.mangaflow.app.domain.source.MangaSourceEngine
 import com.mangaflow.app.domain.source.SourceError
 import com.mangaflow.app.domain.source.sourceErrorOrNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
@@ -28,7 +31,11 @@ internal data class LibrarySyncDependencies(
     val watchedFolderRepository: WatchedFolderRepository,
     val localImportRepository: LocalImportRepository,
     val themePreferencesRepository: ThemePreferencesRepository,
-    val postNotification: (Context, Int, List<String>) -> Unit = UpdateNotifications::notifyNewChapters
+    val postNotification: (Context, Int, List<String>) -> Unit = UpdateNotifications::notifyNewChapters,
+    val mangaSourceRepository: MangaSourceRepository? = null,
+    val requestDelayMillis: Long = LibraryUpdateWorker.DEFAULT_REQUEST_DELAY_MILLIS,
+    val maxRemoteMangaPerRun: Int = LibraryUpdateWorker.DEFAULT_MAX_REMOTE_MANGA_PER_RUN,
+    val postSourceWarning: (Context, List<String>, String) -> Unit = UpdateNotifications::notifySourceActionRequired
 )
 
 /**
@@ -62,11 +69,20 @@ class LibraryUpdateWorker(
             mangaSourceEngine = container.sourceEngine,
             watchedFolderRepository = container.watchedFolderRepository,
             localImportRepository = container.localImportRepository,
-            themePreferencesRepository = container.themePreferencesRepository
+            themePreferencesRepository = container.themePreferencesRepository,
+            mangaSourceRepository = container.mangaSourceRepository
         )
     }
 
     internal companion object {
+        const val DEFAULT_REQUEST_DELAY_MILLIS: Long = 500L
+        const val DEFAULT_MAX_REMOTE_MANGA_PER_RUN: Int = 30
+        const val KEY_ATTEMPTED_REMOTE: String = "attempted_remote"
+        const val KEY_NEW_CHAPTERS: String = "new_chapters"
+        const val KEY_AUTH_BLOCKED_SOURCES: String = "auth_blocked_sources"
+        const val KEY_RATE_LIMITED_SOURCES: String = "rate_limited_sources"
+        const val KEY_LAST_SYNC_ERROR: String = "last_sync_error"
+
         @Volatile
         @VisibleForTesting
         internal var testDependenciesProvider: ((Context) -> LibrarySyncDependencies?)? = null
@@ -134,18 +150,53 @@ class LibraryUpdateWorker(
                 deps.mangaRepository.observeLibraryManga().first()
             }.getOrDefault(emptyList())
 
-            val remoteLibrary = libraryManga.filter {
-                it.inLibrary && it.sourceId != MangaSource.LOCAL_SOURCE_ID
+            val registeredSourceIds = runCatching {
+                deps.mangaSourceEngine.getRegisteredConnectors()
+                    .mapTo(HashSet()) { it.metadata.sourceId }
+            }.getOrDefault(emptySet())
+
+            val persistedSourcesById: Map<String, MangaSource>? = deps.mangaSourceRepository?.let { repo ->
+                runCatching {
+                    repo.getAllSources().associateBy { it.sourceId }
+                }.getOrNull()
             }
 
-            var attemptedRemote = 0
-            var transientFailures = 0
+            val remoteLibraryCandidates = libraryManga.filter { manga ->
+                manga.inLibrary && manga.sourceId != MangaSource.LOCAL_SOURCE_ID
+            }
 
-            for (manga in remoteLibrary) {
+            val eligibleRemoteManga = ArrayList<com.mangaflow.app.domain.model.MangaItem>()
+            for (manga in remoteLibraryCandidates) {
+                if (manga.sourceId !in registeredSourceIds) continue
+                val persisted = persistedSourcesById?.get(manga.sourceId)
+                    ?: deps.mangaSourceRepository?.let { repo ->
+                        runCatching { repo.getSourceById(manga.sourceId) }.getOrNull()
+                    }
+                if (persisted != null && (persisted.isArchived || !persisted.isEnabled)) {
+                    continue
+                }
                 val sourceConfig = runCatching {
                     deps.mangaSourceEngine.getConfiguration(manga.sourceId)
                 }.getOrNull()
-                if (sourceConfig != null && !sourceConfig.isEnabled) continue
+                if (sourceConfig == null || !sourceConfig.isEnabled) continue
+                eligibleRemoteManga += manga
+            }
+
+            val batchLimit = deps.maxRemoteMangaPerRun.coerceAtLeast(1)
+            val remoteBatch = eligibleRemoteManga.take(batchLimit)
+
+            var attemptedRemote = 0
+            var transientFailures = 0
+            val circuitBrokenSourceIds = HashSet<String>()
+            val authBlockedSources = LinkedHashMap<String, String>()
+            val rateLimitedSources = LinkedHashMap<String, String>()
+            val pacingDelayMs = deps.requestDelayMillis.coerceAtLeast(0L)
+
+            for (manga in remoteBatch) {
+                if (manga.sourceId in circuitBrokenSourceIds) continue
+                if (attemptedRemote > 0 && pacingDelayMs > 0L) {
+                    delay(pacingDelayMs)
+                }
 
                 attemptedRemote++
                 val existingKeys = runCatching {
@@ -170,9 +221,22 @@ class LibraryUpdateWorker(
                         }
                     }
                     is AppResult.Error -> {
-                        val err = refreshed.sourceErrorOrNull()
-                        if (err is SourceError.NetworkError || err is SourceError.Timeout) {
-                            transientFailures++
+                        when (refreshed.sourceErrorOrNull()) {
+                            is SourceError.Unauthorized,
+                            is SourceError.AccessBlocked -> {
+                                circuitBrokenSourceIds += manga.sourceId
+                                authBlockedSources[manga.sourceId] = refreshed.message
+                            }
+                            is SourceError.RateLimited -> {
+                                circuitBrokenSourceIds += manga.sourceId
+                                rateLimitedSources[manga.sourceId] = refreshed.message
+                                transientFailures++
+                            }
+                            is SourceError.NetworkError,
+                            is SourceError.Timeout -> {
+                                transientFailures++
+                            }
+                            else -> Unit
                         }
                     }
                 }
@@ -193,15 +257,50 @@ class LibraryUpdateWorker(
                 )
             }
 
-            return if (
+            if (authBlockedSources.isNotEmpty()) {
+                deps.postSourceWarning(
+                    context,
+                    authBlockedSources.keys.toList(),
+                    authBlockedSources.values.first()
+                )
+            }
+
+            val hasNonTransientOrRateIssues =
+                authBlockedSources.isNotEmpty() || rateLimitedSources.isNotEmpty()
+
+            if (
                 watchedFolders.isEmpty() &&
                 attemptedRemote > 0 &&
                 transientFailures == attemptedRemote &&
                 runAttemptCount < 2
             ) {
-                Result.retry()
+                return Result.retry()
+            }
+
+            if (!hasNonTransientOrRateIssues) {
+                return Result.success()
+            }
+
+            val outputData = workDataOf(
+                KEY_ATTEMPTED_REMOTE to attemptedRemote,
+                KEY_NEW_CHAPTERS to totalNewChapters,
+                KEY_AUTH_BLOCKED_SOURCES to authBlockedSources.keys.toTypedArray(),
+                KEY_RATE_LIMITED_SOURCES to rateLimitedSources.keys.toTypedArray(),
+                KEY_LAST_SYNC_ERROR to (
+                    authBlockedSources.values.firstOrNull()
+                        ?: rateLimitedSources.values.firstOrNull()
+                    )
+            )
+
+            return if (
+                watchedFolders.isEmpty() &&
+                totalNewChapters == 0 &&
+                authBlockedSources.isNotEmpty() &&
+                transientFailures + authBlockedSources.size >= attemptedRemote
+            ) {
+                Result.failure(outputData)
             } else {
-                Result.success()
+                Result.success(outputData)
             }
         }
     }

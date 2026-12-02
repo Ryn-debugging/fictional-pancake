@@ -88,12 +88,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -151,6 +153,8 @@ import com.mangaflow.app.domain.model.ThemeMode
 import com.mangaflow.app.presentation.preview.MangaFlowPreviewData
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -426,11 +430,15 @@ private fun ReaderInteractiveViewport(
     var panOffsetY by rememberSaveable(session.mangaId, session.chapterId, isLiveSession) {
         mutableFloatStateOf(0f)
     }
+    var isZoomGestureScrolling by remember(session.mangaId, session.chapterId, isLiveSession) {
+        mutableStateOf(false)
+    }
 
     fun resetZoom() {
         zoomScale = 1f
         panOffsetX = 0f
         panOffsetY = 0f
+        isZoomGestureScrolling = false
     }
 
     val spreadSlots = remember(totalPages, preferences.doublePageCoverOffset) {
@@ -488,19 +496,16 @@ private fun ReaderInteractiveViewport(
         }
     }
 
-    // Sync Vertical LazyColumn scroll index & offset -> currentPage + persistence callback
+    // Sync Vertical LazyColumn scroll index & offset -> currentPage + throttled persistence callback
     var hasVerticalScrollStarted by remember(session.mangaId, session.chapterId, isLiveSession) {
         mutableStateOf(false)
-    }
-    val visibleScrollOffset by remember {
-        derivedStateOf { verticalListState.firstVisibleItemScrollOffset.coerceAtLeast(0) }
     }
 
     LaunchedEffect(verticalListState, readerMode, totalPages) {
         if (readerMode == ReaderMode.VERTICAL_SCROLL) {
             kotlinx.coroutines.flow.combine(
-                androidx.compose.runtime.snapshotFlow { verticalListState.firstVisibleItemIndex },
-                androidx.compose.runtime.snapshotFlow { verticalListState.isScrollInProgress }
+                snapshotFlow { verticalListState.firstVisibleItemIndex },
+                snapshotFlow { verticalListState.isScrollInProgress }
             ) { index, inProgress -> index to inProgress }
                 .collect { (index, inProgress) ->
                     if (inProgress) {
@@ -553,13 +558,55 @@ private fun ReaderInteractiveViewport(
         }
     }
 
-    LaunchedEffect(currentPage, totalPages, visibleScrollOffset, readerMode) {
+    var lastReportedProgress by remember(session.mangaId, session.chapterId, isLiveSession) {
+        mutableStateOf<Triple<Int, Int, Int>?>(null)
+    }
+    val onPageChangedState = rememberUpdatedState(onPageChanged)
+
+    fun reportProgressIfChanged(page: Int, total: Int, offset: Int) {
+        val safeTotal = total.coerceAtLeast(1)
+        val safePage = page.coerceIn(1, safeTotal)
+        val safeOffset = offset.coerceAtLeast(0)
+        val key = Triple(safePage, safeTotal, safeOffset)
+        if (lastReportedProgress == key) return
+        val callback = onPageChangedState.value ?: return
+        lastReportedProgress = key
+        callback(safePage, safeTotal, safeOffset)
+    }
+
+    LaunchedEffect(currentPage, totalPages, readerMode, onPageChanged != null) {
         val reportedOffset = if (readerMode == ReaderMode.VERTICAL_SCROLL) {
-            visibleScrollOffset
+            verticalListState.firstVisibleItemScrollOffset.coerceAtLeast(0)
         } else {
             0
         }
-        onPageChanged?.invoke(currentPage, totalPages, reportedOffset)
+        reportProgressIfChanged(currentPage, totalPages, reportedOffset)
+    }
+
+    LaunchedEffect(readerMode, totalPages, verticalListState, onPageChanged != null) {
+        if (readerMode == ReaderMode.VERTICAL_SCROLL && onPageChangedState.value != null) {
+            snapshotFlow {
+                val visiblePage = (verticalListState.firstVisibleItemIndex + 1).coerceIn(1, totalPages)
+                val offset = verticalListState.firstVisibleItemScrollOffset.coerceAtLeast(0)
+                val scrolling = verticalListState.isScrollInProgress || isZoomGestureScrolling
+                Triple(visiblePage, offset, scrolling)
+            }.collectLatest { (visiblePage, offset, scrolling) ->
+                if (!scrolling) {
+                    reportProgressIfChanged(visiblePage, totalPages, offset)
+                } else {
+                    val lastPage = lastReportedProgress?.first ?: -1
+                    val lastOffset = lastReportedProgress?.third ?: -1
+                    if (visiblePage != lastPage || abs(offset - lastOffset) >= 160) {
+                        delay(400L)
+                        val settledPage = (verticalListState.firstVisibleItemIndex + 1)
+                            .coerceIn(1, totalPages)
+                        val settledOffset = verticalListState.firstVisibleItemScrollOffset
+                            .coerceAtLeast(0)
+                        reportProgressIfChanged(settledPage, totalPages, settledOffset)
+                    }
+                }
+            }
+        }
     }
 
     fun jumpToPage(targetPage: Int) {
@@ -680,12 +727,16 @@ private fun ReaderInteractiveViewport(
         val viewportHeightPx = viewportHeightPxInt.toFloat()
         val viewportHeightDp = with(LocalDensity.current) { viewportHeightPxInt.toDp() }
 
-        val decodeWidthPx = viewportWidthPxInt.coerceIn(720, 1440)
-        val decodeHeightPx = viewportHeightPxInt.coerceIn(1080, 2400)
-        val targetDecodeSize = when {
-            scaleType == ReaderScaleType.ORIGINAL -> Size.ORIGINAL
-            readerMode == ReaderMode.VERTICAL_SCROLL -> Size(decodeWidthPx, Dimension.Undefined)
-            else -> Size(decodeWidthPx, decodeHeightPx)
+        val targetDecodeSize = remember(viewportWidthPxInt, viewportHeightPxInt, readerMode, scaleType) {
+            computeReaderDecodeSize(
+                viewportWidthPx = viewportWidthPxInt,
+                viewportHeightPx = viewportHeightPxInt,
+                readerMode = readerMode,
+                scaleType = scaleType
+            )
+        }
+        val pageAspectRatios = remember(session.mangaId, session.chapterId, session.pages) {
+            mutableStateMapOf<ReaderPageSource, Float>()
         }
 
         // Memory & Disk preloading calibrated to the exact ImageRequest Size used by ReaderPageSheet
@@ -704,10 +755,14 @@ private fun ReaderInteractiveViewport(
                 prevIdx?.let(::add)
             }
             for (idx in indicesToPreload) {
+                val pageSource = session.pages[idx]
                 val request = buildReaderPageImageRequest(
                     context = context,
-                    pageSource = session.pages[idx],
-                    targetSize = targetDecodeSize
+                    pageSource = pageSource,
+                    targetSize = targetDecodeSize,
+                    onDecodedDimensions = { width, height ->
+                        pageAspectRatios[pageSource] = clampReaderAspectRatio(width, height)
+                    }
                 )
                 context.imageLoader.enqueue(request)
             }
@@ -725,6 +780,17 @@ private fun ReaderInteractiveViewport(
         val isHudVisibleState = rememberUpdatedState(isHudVisible)
         val viewportWidthState = rememberUpdatedState(viewportWidthPx)
         val viewportHeightState = rememberUpdatedState(viewportHeightPx)
+
+        DisposableEffect(session.mangaId, session.chapterId, isLiveSession) {
+            onDispose {
+                val finalOffset = if (currentReaderModeState.value == ReaderMode.VERTICAL_SCROLL) {
+                    verticalListState.firstVisibleItemScrollOffset.coerceAtLeast(0)
+                } else {
+                    0
+                }
+                reportProgressIfChanged(currentPageState.value, totalPagesState.value, finalOffset)
+            }
+        }
 
         val gestureModifier = Modifier
             .semantics {
@@ -761,12 +827,27 @@ private fun ReaderInteractiveViewport(
                                 zoomScale = 1f
                                 panOffsetX = 0f
                                 panOffsetY = 0f
+                                isZoomGestureScrolling = false
                             } else {
                                 zoomScale = newScale
                                 panOffsetX = (panOffsetX + panChange.x)
                                     .coerceIn(-maxOffsetX, maxOffsetX)
-                                panOffsetY = (panOffsetY + panChange.y)
-                                    .coerceIn(-maxOffsetY, maxOffsetY)
+                                if (currentReaderModeState.value == ReaderMode.VERTICAL_SCROLL && !isMultiTouch) {
+                                    val unclampedPanY = panOffsetY + panChange.y
+                                    val clampedPanY = unclampedPanY.coerceIn(-maxOffsetY, maxOffsetY)
+                                    panOffsetY = clampedPanY
+                                    val overflowY = unclampedPanY - clampedPanY
+                                    if (abs(overflowY) > 0.5f) {
+                                        isZoomGestureScrolling = true
+                                        verticalListState.dispatchRawDelta(-overflowY / newScale)
+                                        hasVerticalScrollStarted = true
+                                        currentPage = (verticalListState.firstVisibleItemIndex + 1)
+                                            .coerceIn(1, totalPagesState.value)
+                                    }
+                                } else {
+                                    panOffsetY = (panOffsetY + panChange.y)
+                                        .coerceIn(-maxOffsetY, maxOffsetY)
+                                }
                             }
                             if (isMultiTouch || abs(panChange.x) > 0.5f || abs(panChange.y) > 0.5f) {
                                 event.changes.forEach { change ->
@@ -782,6 +863,7 @@ private fun ReaderInteractiveViewport(
                             movedBeyondSlop = true
                         }
                         if (event.changes.all { !it.pressed || it.changedToUp() }) {
+                            isZoomGestureScrolling = false
                             val up = event.changes.firstOrNull { it.id == down.id }
                             if (!movedBeyondSlop &&
                                 !multiTouchSeen &&
@@ -883,6 +965,7 @@ private fun ReaderInteractiveViewport(
                 verticalArrangement = Arrangement.spacedBy(verticalSpacing)
             ) {
                 items(totalPages, key = { it + 1 }) { index ->
+                    val pageSource = session.pages.getOrNull(index)
                     ReaderPageSheet(
                         mangaId = session.mangaId,
                         chapterId = session.chapterId,
@@ -897,7 +980,13 @@ private fun ReaderInteractiveViewport(
                         gapless = isGapless,
                         surfaceColor = sheetSurfaceColor,
                         contentColor = sheetContentColor,
-                        pageSource = session.pages.getOrNull(index)
+                        pageSource = pageSource,
+                        cachedAspectRatio = pageSource?.let { pageAspectRatios[it] },
+                        onAspectRatioResolved = { resolvedRatio ->
+                            if (pageSource != null) {
+                                pageAspectRatios[pageSource] = resolvedRatio
+                            }
+                        }
                     )
                 }
             }
@@ -1723,16 +1812,62 @@ private fun ReaderChapterListBottomSheet(
     }
 }
 
-private fun buildReaderPageImageRequest(
+internal const val MAX_WEBTOON_DECODE_HEIGHT_PX: Int = 4096
+internal const val MAX_ORIGINAL_DECODE_WIDTH_PX: Int = 2048
+internal const val MIN_WEBTOON_ASPECT_RATIO: Float = 0.02f
+internal const val MAX_WEBTOON_ASPECT_RATIO: Float = 10f
+
+internal fun clampReaderAspectRatio(width: Float, height: Float): Float {
+    if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) {
+        return 0.70f
+    }
+    return (width / height).coerceIn(MIN_WEBTOON_ASPECT_RATIO, MAX_WEBTOON_ASPECT_RATIO)
+}
+
+internal fun computeReaderDecodeSize(
+    viewportWidthPx: Int,
+    viewportHeightPx: Int,
+    readerMode: ReaderMode,
+    scaleType: ReaderScaleType
+): Size {
+    val decodeWidthPx = viewportWidthPx.coerceIn(720, 1440)
+    val decodeHeightPx = viewportHeightPx.coerceIn(1080, 2400)
+    return when {
+        scaleType == ReaderScaleType.ORIGINAL -> Size(
+            width = Dimension(MAX_ORIGINAL_DECODE_WIDTH_PX),
+            height = Dimension(MAX_WEBTOON_DECODE_HEIGHT_PX)
+        )
+        readerMode == ReaderMode.VERTICAL_SCROLL -> Size(
+            width = Dimension(decodeWidthPx),
+            height = Dimension(MAX_WEBTOON_DECODE_HEIGHT_PX)
+        )
+        else -> Size(decodeWidthPx, decodeHeightPx)
+    }
+}
+
+internal fun buildReaderPageImageRequest(
     context: Context,
     pageSource: ReaderPageSource,
     targetSize: Size,
-    retryAttempt: Int = 0
+    retryAttempt: Int = 0,
+    onDecodedDimensions: ((width: Float, height: Float) -> Unit)? = null
 ): ImageRequest {
     val builder = ImageRequest.Builder(context)
         .data(pageSource)
         .size(targetSize)
         .precision(Precision.INEXACT)
+        .allowHardware(false)
+    if (onDecodedDimensions != null) {
+        builder.listener(
+            onSuccess = { _, result ->
+                val width = result.drawable.intrinsicWidth.toFloat()
+                val height = result.drawable.intrinsicHeight.toFloat()
+                if (width > 0f && height > 0f) {
+                    onDecodedDimensions(width, height)
+                }
+            }
+        )
+    }
     if (retryAttempt > 0) {
         builder.setParameter("retry_attempt", retryAttempt, memoryCacheKey = null)
     }
@@ -1755,7 +1890,9 @@ private fun ReaderPageSheet(
     surfaceColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    pageSource: ReaderPageSource? = null
+    pageSource: ReaderPageSource? = null,
+    cachedAspectRatio: Float? = null,
+    onAspectRatioResolved: ((Float) -> Unit)? = null
 ) {
     val contentScale = when (scaleType) {
         ReaderScaleType.FIT_SCREEN -> ContentScale.Fit
@@ -1764,7 +1901,14 @@ private fun ReaderPageSheet(
         ReaderScaleType.ORIGINAL -> ContentScale.None
     }
 
-    var naturalAspectRatio by remember(pageSource) { mutableFloatStateOf(0.70f) }
+    var naturalAspectRatio by remember(pageSource) {
+        mutableFloatStateOf(cachedAspectRatio ?: 0.70f)
+    }
+    LaunchedEffect(cachedAspectRatio) {
+        if (cachedAspectRatio != null && abs(naturalAspectRatio - cachedAspectRatio) > 0.001f) {
+            naturalAspectRatio = cachedAspectRatio
+        }
+    }
 
     val cardModifier = when {
         pageSource == null -> modifier
@@ -1818,7 +1962,11 @@ private fun ReaderPageSheet(
                                 intrinsic.width > 0f &&
                                 intrinsic.height > 0f
                             ) {
-                                naturalAspectRatio = (intrinsic.width / intrinsic.height).coerceIn(0.22f, 3.2f)
+                                val resolvedRatio = clampReaderAspectRatio(intrinsic.width, intrinsic.height)
+                                if (abs(naturalAspectRatio - resolvedRatio) > 0.001f) {
+                                    naturalAspectRatio = resolvedRatio
+                                }
+                                onAspectRatioResolved?.invoke(resolvedRatio)
                             }
                         }
                     },

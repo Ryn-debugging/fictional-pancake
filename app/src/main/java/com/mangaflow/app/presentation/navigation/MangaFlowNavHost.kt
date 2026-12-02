@@ -362,6 +362,9 @@ fun MangaFlowNavHost(
                 onResetConnectionTest = {
                     sourceVm?.resetConnectionTest()
                 },
+                onResetSaveState = {
+                    sourceVm?.resetSaveState()
+                },
                 onRequestDeleteSource = { id ->
                     sourceVm?.requestDeleteSource(id)
                 },
@@ -634,14 +637,16 @@ fun MangaFlowNavHost(
             } else {
                 null
             }
-            val dbReaderState = if (readerVm != null) {
+            val dbReaderState = if (readerVm != null && !isPreviewShowcaseEnabled) {
                 val flow = remember(readerVm, route.mangaId, route.chapterId) {
                     readerVm.observeSession(route.mangaId, route.chapterId)
                 }
                 val observed by flow.collectAsStateWithLifecycle(
-                    initialValue = null
+                    initialValue = UiLoadState.Loading
                 )
-                observed
+                observed ?: UiLoadState.Error(
+                    "Unable to find chapter #${route.chapterId} for this title."
+                )
             } else {
                 null
             }

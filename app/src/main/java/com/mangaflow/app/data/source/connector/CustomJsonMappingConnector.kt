@@ -79,7 +79,15 @@ class CustomJsonMappingConnector(
                 state = SourceHealthState.ERROR,
                 message = "Configure a valid HTTPS or opt-in LAN HTTP base URL"
             )
-        val mapping = CustomJsonMappingConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val mapping = when (val parsed = CustomJsonMappingConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> {
+                return SourceAvailabilityStatus(
+                    state = SourceHealthState.INVALID_RESPONSE,
+                    message = parsed.message
+                )
+            }
+            is AppResult.Success -> parsed.data
+        }
         val url = renderTemplate(
             template = mapping.healthEndpointTemplate,
             baseUrl = base,
@@ -132,7 +140,10 @@ class CustomJsonMappingConnector(
         val base = requireConfiguredBaseUrl(config)
         if (base is AppResult.Error) return base
         val normalizedBase = (base as AppResult.Success).data
-        val mapping = CustomJsonMappingConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val mapping = when (val parsed = CustomJsonMappingConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val limit = config.maxPageSize.coerceIn(1, 100)
         val page = query.page.coerceAtLeast(1)
@@ -208,7 +219,10 @@ class CustomJsonMappingConnector(
         val base = requireConfiguredBaseUrl(config)
         if (base is AppResult.Error) return base
         val normalizedBase = (base as AppResult.Success).data
-        val mapping = CustomJsonMappingConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val mapping = when (val parsed = CustomJsonMappingConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val url = renderTemplate(
             template = mapping.detailsEndpointTemplate,
@@ -268,7 +282,10 @@ class CustomJsonMappingConnector(
         val base = requireConfiguredBaseUrl(config)
         if (base is AppResult.Error) return base
         val normalizedBase = (base as AppResult.Success).data
-        val mapping = CustomJsonMappingConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val mapping = when (val parsed = CustomJsonMappingConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val url = renderTemplate(
             template = mapping.chaptersEndpointTemplate,
@@ -329,7 +346,10 @@ class CustomJsonMappingConnector(
         val base = requireConfiguredBaseUrl(config)
         if (base is AppResult.Error) return base
         val normalizedBase = (base as AppResult.Success).data
-        val mapping = CustomJsonMappingConfig.fromJsonOrDefault(config.connectorConfigJson)
+        val mapping = when (val parsed = CustomJsonMappingConfig.parse(config.connectorConfigJson)) {
+            is AppResult.Error -> return parsed
+            is AppResult.Success -> parsed.data
+        }
 
         val url = renderTemplate(
             template = mapping.pagesEndpointTemplate,

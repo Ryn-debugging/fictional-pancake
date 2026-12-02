@@ -3,6 +3,7 @@ package com.mangaflow.app.core.security
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 
 /**
@@ -41,6 +42,22 @@ object BoundedIo {
     ): ByteArray {
         require(maxBytes > 0) { "maxBytes must be positive" }
         val out = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+        copyBounded(
+            input = input,
+            output = out,
+            maxBytes = maxBytes,
+            resourceLabel = resourceLabel
+        )
+        return out.toByteArray()
+    }
+
+    fun copyBounded(
+        input: InputStream,
+        output: OutputStream,
+        maxBytes: Int,
+        resourceLabel: String = "payload"
+    ): Long {
+        require(maxBytes > 0) { "maxBytes must be positive" }
         val buffer = ByteArray(CHUNK_SIZE_BYTES)
         var total = 0L
 
@@ -63,10 +80,10 @@ object BoundedIo {
                     maxBytes = maxBytes.toLong()
                 )
             }
-            out.write(buffer, 0, read)
+            output.write(buffer, 0, read)
         }
 
-        return out.toByteArray()
+        return total
     }
 
     fun readBoundedUtf8(

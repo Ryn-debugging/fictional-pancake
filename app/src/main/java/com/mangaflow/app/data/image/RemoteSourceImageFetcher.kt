@@ -15,12 +15,15 @@ import com.mangaflow.app.core.util.FileFormatValidator
 import com.mangaflow.app.data.source.network.SourceHttpTransport
 import com.mangaflow.app.domain.source.SourceConfiguration
 import java.net.URL
+import java.util.Locale
 import okio.Buffer
+import okio.buffer
 
 /**
  * Custom Coil [Fetcher] for `http`/`https` covers and reader pages so remote media inherits
  * MangaFlow's [SourceHttpTransport] SSRF protections, per-source API Authorization headers,
- * opt-in LAN cleartext permissions, and origin-scoped WebView session cookies.
+ * opt-in LAN cleartext permissions, anti-hotlink same-site Referer headers, and origin-scoped
+ * WebView session cookies.
  */
 @OptIn(ExperimentalCoilApi::class)
 class RemoteSourceImageFetcher(
@@ -56,8 +59,21 @@ class RemoteSourceImageFetcher(
         val baseUrl = config?.baseUrlOverride?.trim()?.takeIf { it.isNotEmpty() }?.let { rawBase ->
             runCatching { URL(rawBase) }.getOrNull()
         }
+        val allowLocalHttp = config?.allowLocalCleartextHttp == true
         val sameOriginAsSource = baseUrl == null ||
-            UrlSecurityPolicy.shouldAttachAuthorizationHeader(targetUrl, baseUrl)
+            UrlSecurityPolicy.shouldAttachAuthorizationHeader(
+                targetUrl = targetUrl,
+                originalUrl = baseUrl,
+                allowLocalCleartextHttp = allowLocalHttp
+            )
+        val isRelatedCdnHost = baseUrl != null && (
+            sameOriginAsSource ||
+                UrlSecurityPolicy.isSameSiteOrRelatedHost(
+                    targetUrl = targetUrl,
+                    baseUrl = baseUrl,
+                    allowLocalCleartextHttp = allowLocalHttp
+                )
+            )
 
         val headers = buildMap {
             val rawKey = config?.apiKeyHeader?.trim()?.takeIf { it.isNotEmpty() }
@@ -72,27 +88,37 @@ class RemoteSourceImageFetcher(
                 }
                 put("Authorization", authValue)
             }
+            if (baseUrl != null && isRelatedCdnHost) {
+                val baseIsLocalOnly = UrlSecurityPolicy.isLocalOrPrivateHost(baseUrl.host) &&
+                    !UrlSecurityPolicy.isLocalOrPrivateHost(targetUrl.host)
+                if (!baseIsLocalOnly) {
+                    put("Referer", buildOriginReferer(baseUrl))
+                }
+            }
         }
         val attachWebCookies = (baseUrl != null) && sameOriginAsSource && (config?.useWebViewCookies == true)
-        val allowLocalHttp = config?.allowLocalCleartextHttp == true
         val timeoutMillis = (config?.timeoutMillis ?: DEFAULT_IMAGE_TIMEOUT_MS).coerceAtLeast(1_000L)
 
-        val bytes = httpTransport.getBytes(
-            url = urlString,
-            headers = headers,
-            timeoutMillis = timeoutMillis,
-            allowLocalCleartextHttp = allowLocalHttp,
-            attachWebCookies = attachWebCookies,
-            acceptHeader = "image/*, */*"
-        )
-
         if (options.diskCachePolicy.writeEnabled && diskCache != null) {
-            runCatching {
-                val editor = diskCache.openEditor(cacheKey)
-                if (editor != null) {
+            val editor = runCatching { diskCache.openEditor(cacheKey) }.getOrNull()
+            if (editor != null) {
+                val sinkResult = runCatching { diskCache.fileSystem.sink(editor.data).buffer() }
+                if (sinkResult.isFailure) {
+                    runCatching { editor.abort() }
+                } else {
+                    val bufferedSink = sinkResult.getOrThrow()
                     try {
-                        diskCache.fileSystem.write(editor.data) {
-                            write(bytes)
+                        bufferedSink.outputStream().use { out ->
+                            httpTransport.downloadToStream(
+                                url = urlString,
+                                output = out,
+                                headers = headers,
+                                timeoutMillis = timeoutMillis,
+                                allowLocalCleartextHttp = allowLocalHttp,
+                                attachWebCookies = attachWebCookies,
+                                acceptHeader = "image/*, */*"
+                            )
+                            out.flush()
                         }
                         editor.commitAndOpenSnapshot()?.let { committed ->
                             return SourceResult(
@@ -106,18 +132,42 @@ class RemoteSourceImageFetcher(
                             )
                         }
                     } catch (t: Throwable) {
-                        editor.abort()
+                        runCatching { bufferedSink.close() }
+                        runCatching { editor.abort() }
                         throw t
                     }
                 }
             }
         }
 
+        val buffer = Buffer()
+        httpTransport.downloadToStream(
+            url = urlString,
+            output = buffer.outputStream(),
+            headers = headers,
+            timeoutMillis = timeoutMillis,
+            allowLocalCleartextHttp = allowLocalHttp,
+            attachWebCookies = attachWebCookies,
+            acceptHeader = "image/*, */*"
+        )
+
         return SourceResult(
-            source = ImageSource(source = Buffer().write(bytes), context = context),
+            source = ImageSource(source = buffer, context = context),
             mimeType = mimeTypeForUri(uri),
             dataSource = DataSource.NETWORK
         )
+    }
+
+    private fun buildOriginReferer(baseUrl: URL): String {
+        val scheme = baseUrl.protocol.lowercase(Locale.ROOT)
+        val host = baseUrl.host
+        val formattedHost = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+        val portSuffix = if (baseUrl.port != -1 && baseUrl.port != baseUrl.defaultPort) {
+            ":${baseUrl.port}"
+        } else {
+            ""
+        }
+        return "$scheme://$formattedHost$portSuffix/"
     }
 
     private fun mimeTypeForUri(uri: Uri): String? {

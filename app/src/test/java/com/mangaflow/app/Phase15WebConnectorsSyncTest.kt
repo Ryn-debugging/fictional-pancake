@@ -609,7 +609,15 @@ class Phase15WebConnectorsSyncUnitTest {
         val siteHeaders = recordedHeadersByHost["site.example"]!!
         assertEquals(listOf("session_token=secret123"), siteHeaders["Cookie"])
         assertEquals(listOf("Bearer token-xyz"), siteHeaders["Authorization"])
-        assertFalse(siteHeaders.keys.any { it.equals("User-Agent", ignoreCase = true) })
+        val sentUa = siteHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?.singleOrNull()
+            .orEmpty()
+        assertTrue("Expected honest MangaFlow User-Agent, got '$sentUa'", sentUa.startsWith("MangaFlow/"))
+        assertFalse(sentUa.contains("Mozilla", ignoreCase = true))
+        assertFalse(sentUa.contains("Chrome", ignoreCase = true))
+        assertFalse(sentUa.contains("Safari", ignoreCase = true))
 
         recordedHeadersByHost.clear()
         val redirectRes = transport.get(

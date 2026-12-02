@@ -113,13 +113,107 @@ object UrlSecurityPolicy {
 
     fun shouldAttachAuthorizationHeader(
         targetUrl: URL,
-        originalUrl: URL? = null
+        originalUrl: URL? = null,
+        allowLocalCleartextHttp: Boolean = false
     ): Boolean {
-        if (!targetUrl.protocol.equals("https", ignoreCase = true)) {
+        val protocol = targetUrl.protocol.lowercase(Locale.ROOT)
+        val protocolAllowed = when (protocol) {
+            "https" -> true
+            "http" -> allowLocalCleartextHttp && isLocalOrPrivateHost(targetUrl.host)
+            else -> false
+        }
+        if (!protocolAllowed) {
             return false
         }
         return originalUrl == null || isSameOrigin(originalUrl, targetUrl)
     }
+
+    /**
+     * Checks whether [targetUrl] is the exact same origin as [baseUrl], the same host on another port,
+     * or a subdomain / sibling subdomain sharing the same non-public-suffix registrable site root
+     * (e.g. `cdn1.site.example` for base `https://www.site.example`).
+     *
+     * Used ONLY for matching source media configuration (`allowLocalCleartextHttp`, timeouts, and
+     * anti-hotlink `Referer`); sensitive credentials (`Authorization` and WebView `Cookie`s) remain
+     * strictly gated by [shouldAttachAuthorizationHeader].
+     */
+    fun isSameSiteOrRelatedHost(
+        targetUrl: URL,
+        baseUrl: URL,
+        allowLocalCleartextHttp: Boolean = false
+    ): Boolean {
+        if (isSameOrigin(targetUrl, baseUrl)) {
+            return true
+        }
+        val targetProtocol = targetUrl.protocol.lowercase(Locale.ROOT)
+        val baseProtocol = baseUrl.protocol.lowercase(Locale.ROOT)
+        val protocolAllowed = when (targetProtocol) {
+            "https" -> baseProtocol == "https" || baseProtocol == "http"
+            "http" -> allowLocalCleartextHttp &&
+                baseProtocol == "http" &&
+                isLocalOrPrivateHost(targetUrl.host)
+            else -> false
+        }
+        if (!protocolAllowed) {
+            return false
+        }
+
+        val h1 = normalizeHost(targetUrl.host)
+        val h2 = normalizeHost(baseUrl.host)
+        if (h1.isEmpty() || h2.isEmpty()) return false
+        if (h1 == h2) {
+            return true
+        }
+
+        if (isIpAddressLiteral(h1) || isIpAddressLiteral(h2)) return false
+        if (!h1.contains('.') || !h2.contains('.')) return false
+
+        if ((h1.endsWith(".$h2") && !isPublicSuffixHost(h2)) ||
+            (h2.endsWith(".$h1") && !isPublicSuffixHost(h1))
+        ) {
+            return true
+        }
+
+        val root1 = extractRegistrableSiteRoot(h1) ?: return false
+        val root2 = extractRegistrableSiteRoot(h2) ?: return false
+        return root1 == root2
+    }
+
+    private fun isIpAddressLiteral(normalizedHost: String): Boolean =
+        parseIpv4OctetsOrNull(normalizedHost) != null || normalizedHost.contains(':')
+
+    private fun isPublicSuffixHost(normalizedHost: String): Boolean {
+        val labels = normalizedHost.split('.').filter { it.isNotEmpty() }
+        if (labels.size <= 1) return true
+        val twoLabelSuffix = "${labels[labels.size - 2]}.${labels[labels.size - 1]}"
+        return twoLabelSuffix in MULTI_LABEL_PUBLIC_SUFFIXES && labels.size == 2
+    }
+
+    private fun extractRegistrableSiteRoot(normalizedHost: String): String? {
+        val labels = normalizedHost.split('.').filter { it.isNotEmpty() }
+        if (labels.size < 2) return null
+        val twoLabelSuffix = "${labels[labels.size - 2]}.${labels[labels.size - 1]}"
+        return if (twoLabelSuffix in MULTI_LABEL_PUBLIC_SUFFIXES) {
+            if (labels.size < 3) null else labels.takeLast(3).joinToString(".")
+        } else {
+            twoLabelSuffix
+        }
+    }
+
+    private val MULTI_LABEL_PUBLIC_SUFFIXES = setOf(
+        "co.uk", "org.uk", "ac.uk", "gov.uk",
+        "com.au", "net.au", "org.au",
+        "co.jp", "or.jp", "ne.jp", "ac.jp",
+        "co.kr", "or.kr", "ne.kr",
+        "co.id", "or.id", "web.id", "ac.id", "go.id",
+        "com.br", "org.br", "net.br",
+        "com.cn", "net.cn", "org.cn",
+        "com.tw", "com.hk", "com.sg", "com.my",
+        "github.io", "gitlab.io", "pages.dev", "netlify.app",
+        "vercel.app", "herokuapp.com", "cloudfront.net",
+        "blogspot.com", "wordpress.com", "workers.dev", "r2.dev",
+        "firebaseapp.com", "web.app", "appspot.com"
+    )
 
     fun isLocalOrPrivateHost(rawHost: String): Boolean {
         val host = normalizeHost(rawHost)
