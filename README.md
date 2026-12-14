@@ -3,38 +3,41 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20API%2026--35-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20Material%203-4285F4)
-[![Release](https://img.shields.io/badge/Release-v1.3.0-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.3.0)
-![Tests](https://img.shields.io/badge/Tests-156%20Passed%20%7C%200%20Lint%20Errors-brightgreen)
+[![Release](https://img.shields.io/badge/Release-v1.4.2-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.2)
+![Tests](https://img.shields.io/badge/Tests-178%20Passed%20%7C%200%20Lint%20Errors-brightgreen)
 
-**MangaFlow** adalah aplikasi pembaca manga dan komik Android yang ringan, mengutamakan mode **offline-first**, dan mendukung berbagai sumber baca. Kamu bisa membaca arsip komik lokal (`.cbz`/`.zip`/`.pdf`/folder gambar) sekaligus menelusuri katalog sumber bawaan (**MangaDex**), sumber web terbuka, maupun server LAN pribadi (Komga, Kavita, LANraragi) dengan **In-App Browser** bawaan.
+**MangaFlow** adalah aplikasi pembaca manga dan komik Android yang ringan, mengutamakan mode **offline-first**, dan mendukung berbagai sumber baca. Kamu bisa membaca arsip komik lokal (`.cbz`/`.zip`/`.pdf`/folder gambar), menelusuri katalog sumber bawaan (**MangaDex**), server LAN pribadi (Komga, Kavita, LANraragi), serta memasang **ekstensi eksternal kompatibel Mihon / Tachiyomi (`extensions-lib` 1.3–1.5 & `tachiyomix` 1.6)** dari repositori pilihanmu sendiri.
 
 ---
 
-## Download APK (v1.3.0)
+## Download APK (v1.4.2)
 
-Unduh APK rilis produksi resmi (**ditandatangani release keystore**) melalui halaman **[GitHub Releases v1.3.0](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.3.0)**:
+Unduh APK melalui halaman **[GitHub Releases v1.4.2](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.2)**:
 
-- **Build Rilis R8 (`app-release-unsigned.apk`):** `2,564,995` bytes (`2.45 MiB`, optimasi R8 minification & resource shrinking — siap ditandatangani release keystore pribadi) • SHA-256 `e146e28f99138b28f766d3fd7c8c38f84b5fb8e389b9e77bbd25750fb750be7a`
-- **Build Sideload Lokal (`app-releaseLocal.apk`):** `2,573,187` bytes (`2.45 MiB`, R8 shrunk + debug-signed khusus testing lokal di HP Android 8.0+) • SHA-256 `fdac5b04ee460980f7ee1ebbbb2498ed09f41facc71ff4eef251095fa65e748f`
+- **Build Sideload Lokal (`MangaFlow-v1.4.2-releaseLocal.apk`):** `4,964,230` bytes (`4.73 MiB`, R8 shrunk + debug-signed — **langsung bisa dipasang di HP Android 8.0+**) • SHA-256 `7b8859bd27a73a5b51844e4d8100e47530bf6b0c86d1d18aa6549c85ef5ba541`
+- **Build Rilis R8 Unsigned (`MangaFlow-v1.4.2-release-unsigned.apk`):** `4,951,933` bytes (`4.72 MiB`, optimasi R8 minification & resource shrinking — siap ditandatangani release keystore pribadi) • SHA-256 `d4290393db4b92870c462779f04077ef49a6d550480c100893b3e19023f3ef3f`
 
-> **Catatan Penting Keamanan Rilis:** Varian `releaseLocal` ditandatangani dengan **debug keystore** dan hanya ditujukan untuk pengujian atau *sideloading* lokal pengembang—bukan untuk distribusi rilis publik.
+> **Catatan Penting Keamanan Rilis:** Varian `releaseLocal` ditandatangani dengan **debug keystore** dan ditujukan untuk pengujian atau *sideloading* lokal—bukan untuk distribusi toko aplikasi publik.
 
 ---
 
 ## Fitur Utama
 
+- **Host Ekstensi Eksternal Kompatibel Mihon / TachiyomiX 1.6 (Netral & Trust-Gated)**
+  - Mendukung ekstensi **`extensions-lib` 1.3–1.5** dan **`tachiyomix` 1.6** (Mihon v0.20+), termasuk API `getMangaUpdate`, `getHomeUrl`, `memo`, dan metadata manifest `tachiyomix.*`.
+  - Mendukung format repositori **TachiyomiX JSON object**, **Protobuf (`index.pb` / gzipped)**, `extensionListUrl`, maupun format lama **`index.min.json` (JSON array)**.
+  - **Netral secara default:** daftar repositori bawaan selalu kosong (tidak ada URL repositori pihak ketiga yang di-hardcode).
+  - **Keamanan ketat:** verifikasi tanda tangan SHA-256 eksplisit sebelum memuat bytecode APK (*Untrusted → Trust*), *global Safe Mode*, auto-disable saat ekstensi crash berulang, filter NSFW default OFF, dan pemuatan gambar melalui `HttpSource.client` / `imageRequest`.
 - **Baca Komik, PDF & Webtoon Offline maupun Remote**
   Impor file `.cbz`, `.zip`, **`.pdf`** (berbasis native Android `PdfRenderer` dengan batas memori ramah HP kelas menengah `<= 1440 px` / `<= 4.5 MP`), atau folder gambar lewat Android SAF. Dilengkapi preset 1-tap **`Webtoon`** (strip vertikal tanpa celah, tanpa bingkai `Card`, anti-crop), mode `Single Page` frameless rata tengah tanpa loncatan saat tap tengah HUD, `Horizontal Pager` LTR/RTL, halaman ganda (*double-page*), zoom, dimmer layar, dan navigasi tombol volume.
 - **Katalog Utama Per Source ala Kotatsu & Base Source Bawaan**
-  Instalasi pertama otomatis menyiapkan **MangaDex (Official API v5)** lengkap dengan *rate limiter* proaktif (~4 req/dtk). Buka source langsung dari *Browse Sources* (Search) atau *Source Manager* untuk menjelajah grid cover **Popular / Latest**, pencarian dalam source, infinite scroll, dan 1-tap baca, dengan pembersihan otomatis cache browse > 7 hari.
+  Instalasi pertama otomatis menyiapkan **MangaDex (Official API v5)** lengkap dengan *rate limiter* proaktif (~4 req/dtk). Buka source langsung dari *Browse Sources* (Search), *Source Manager*, atau *Extensions* untuk menjelajah grid cover **Popular / Latest**, pencarian dalam source, infinite scroll, dan 1-tap baca, dengan pembersihan otomatis cache browse > 7 hari.
 - **Konektor Sumber Lengkap, Quick Setup 1-Tap & Server LAN**
-  Mendukung **MangaDex API**, **OPDS 1.2** (Komga/Kavita), **Custom JSON**, **Authorized JSON**, dan **HTML Selector** (default `{baseUrl}/search?q={query}` & beranda `{baseUrl}`, atribut lazy-load diperluas, validasi CSS ketat, penanganan `HTTP 429` + `Retry-After`, serta dukungan subdomain CDN) dengan antarmuka **Quick Setup 1-Tap** dan *Advanced Settings* terlipat.
-- **Transisi Layar Halus ala Kotatsu**
-  Animasi navigasi terarah (~180–240 ms) dengan loading transisi tab singkat (~180 ms) serta `contentKey` anti-flicker pada daftar agar posisi scroll tetap stabil.
+  Mendukung **MangaDex API**, **OPDS 1.2** (Komga/Kavita), **Custom JSON**, **Authorized JSON**, **HTML Selector**, dan **External Extensions** dengan antarmuka **Quick Setup 1-Tap** dan *Advanced Settings* terlipat.
 - **In-App Browser (`WebView`) Terisolasi**
   Tampil layar penuh tanpa bottom navigation bar, menonaktifkan third-party cookies (`setAcceptThirdPartyCookies(..., false)`), memblokir `file://`/skema berbahaya, dan hanya meneruskan session cookies *first-party* ke origin yang sama jika diizinkan per sumber.
 - **Unduhan & Update Latar Belakang yang Aman**
-  Antrean download offline via `WorkManager`, pemantauan *Watched Folders* (termasuk `.pdf`), notifikasi chapter baru (tanpa auto-download), serta worker update dengan identitas `User-Agent: MangaFlow/1.3.0 (Android)`, jeda permintaan, batas batch per sinkronisasi, melewati source yang diarsipkan, dan melaporkan error auth/blokir.
+  Antrean download offline via `WorkManager`, pemantauan *Watched Folders* (termasuk `.pdf`), notifikasi chapter baru (tanpa auto-download), serta worker update dengan identitas `User-Agent: MangaFlow/1.4.2 (Android)`, jeda permintaan, batas batch per sinkronisasi, melewati source yang diarsipkan, dan melaporkan error auth/blokir.
 - **Koleksi, Riwayat & Backup Non-Destruktif**
   Multi-select library batch actions, filter status baca/unduhan, statistik membaca, dan backup/restore koleksi JSON tanpa menyertakan kredensial API maupun cookies.
 
@@ -44,11 +47,11 @@ Unduh APK rilis produksi resmi (**ditandatangani release keystore**) melalui hal
 
 Untuk rilis produksi publik, konfigurasikan keystore rilis dan jalankan **`assembleRelease`**. Varian **`releaseLocal`** hanya untuk *sideload* pengembangan lokal di perangkat sendiri.
 
-| Varian APK | Lokasi File | Ukuran | Keterangan |
+| Varian APK | Lokasi File | Ukuran (v1.4.2) | Keterangan |
 | --- | --- | --- | --- |
-| **Release (Rilis Publik)** | `app/build/outputs/apk/release/app-release.apk` (`app-release-unsigned.apk` jika tanpa keystore) | **2.45 MiB** | R8 code & resource shrinking; wajib ditandatangani keystore rilis pribadi untuk distribusi |
-| **Release Local (Dev Lokal Saja)** | `app/build/outputs/apk/releaseLocal/app-releaseLocal.apk` | **2.45 MiB** | R8 shrunk + **debug-signed** khusus testing lokal sendiri (jangan untuk rilis publik) |
-| **Debug** | `app/build/outputs/apk/debug/app-debug.apk` | **19.4 MiB** | Untuk pengembangan & debugging |
+| **Release (Rilis Publik)** | `app/build/outputs/apk/release/app-release.apk` (`app-release-unsigned.apk` jika tanpa keystore) | **4.72 MiB** | R8 code & resource shrinking; wajib ditandatangani keystore rilis pribadi untuk distribusi |
+| **Release Local (Dev Lokal Saja)** | `app/build/outputs/apk/releaseLocal/app-releaseLocal.apk` | **4.73 MiB** | R8 shrunk + **debug-signed** khusus testing lokal sendiri (jangan untuk rilis publik) |
+| **Debug** | `app/build/outputs/apk/debug/app-debug.apk` | ~20+ MiB | Untuk pengembangan & debugging |
 
 ```bash
 # 1. Build APK release bertanda tangan keystore pribadi (untuk distribusi)
@@ -64,7 +67,7 @@ adb install -r app/build/outputs/apk/releaseLocal/app-releaseLocal.apk
 ```
 
 > **Tips Instalasi:**
-> - Jangan instal `app-release-unsigned.apk` secara langsung karena Android akan menolaknya (*"App not installed"*). Gunakan APK `release` yang sudah ditandatangani keystore rilis, atau `app-debug.apk` / `app-releaseLocal.apk` untuk pengujian lokal.
+> - Jangan instal `*-release-unsigned.apk` secara langsung karena Android akan menolaknya (*"App not installed"*). Gunakan APK `release` yang sudah ditandatangani keystore rilis, atau `*-releaseLocal.apk` untuk pengujian lokal.
 > - Jika di perangkat sudah terpasang versi lama dengan tanda tangan (*signature*) berbeda, **hapus instalasi lama terlebih dahulu** sebelum memasang APK baru.
 
 ---
@@ -73,9 +76,11 @@ adb install -r app/build/outputs/apk/releaseLocal/app-releaseLocal.apk
 
 - **Kredensial Terenkripsi:** API key dienkripsi memakai AES-GCM (`SourceCredentialStore`) dan otomatis dikecualikan dari ekspor backup JSON maupun Android Auto Backup.
 - **Isolasi WebView & Jaringan:** `In-App Browser` memblokir `file://`, menonaktifkan third-party cookies, dan hanya berbagi session cookies ke origin HTTPS (atau LAN HTTP opt-in) yang sama. Pencocokan CDN lintas-subdomain hanya meneruskan header `Referer` origin tanpa membocorkan token/cookies.
-- **Tanpa Spoofing atau Bypass Anti-Bot:** MangaFlow mengirim header jujur `User-Agent: MangaFlow/1.3.0 (Android)` dan tidak memalsukan browser `User-Agent` maupun melewati CAPTCHA/DRM.
+- **Netralitas & Trust Gate Ekstensi:** MangaFlow tidak menyertakan repositori atau ekstensi pihak ketiga. Semua APK ekstensi dibatasi HTTPS publik, ukuran ≤ 32 MiB, verifikasi sertifikat SHA-256, dan persetujuan eksplisit pengguna sebelum bytecode dimuat.
+- **Tanpa Spoofing atau Bypass Anti-Bot:** MangaFlow mengirim header jujur `User-Agent: MangaFlow/1.4.2 (Android)` dan tidak memalsukan browser `User-Agent` maupun melewati CAPTCHA/DRM.
 - **Dokumen Legal & Kebijakan:**
   - [Lisensi (Apache 2.0)](LICENSE)
+  - [Changelog](CHANGELOG.md)
   - [Privacy Policy](PRIVACY_POLICY.md)
   - [Disclaimer & Tanggung Jawab Konten](DISCLAIMER.md)
 
@@ -86,12 +91,12 @@ adb install -r app/build/outputs/apk/releaseLocal/app-releaseLocal.apk
 <details>
 <summary><strong>Tech Stack, Struktur Build & Konfigurasi Signing</strong></summary>
 
-- **Versi Aplikasi:** `1.3.0` (`versionCode = 130`)
-- **Bahasa & UI:** Kotlin `2.0.21` (JVM 17), Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4`
+- **Versi Aplikasi:** `1.4.2` (`versionCode = 142`)
+- **Bahasa & UI:** Kotlin `2.0.21` (JVM 17, `-Xjvm-default=all-compatibility`), Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4`
 - **Database & Penyimpanan:** Room `2.6.1` (Skema v1–v5 dengan migrasi non-destruktif di `app/schemas/`), Android Storage Access Framework (`documentfile:1.0.1`), `CbzRandomAccess`, Android native `PdfRenderer` (`PdfDocumentHelper`)
-- **Jaringan & Background:** `WorkManager` `2.9.1`, `Jsoup` `1.18.3`, Coil `2.7.0`, Kotlinx Serialization `1.7.3`, `ProfileInstaller` `1.4.1` (tidak menyertakan custom app Baseline Profile)
+- **Jaringan, Ekstensi & Background:** OkHttp + Brotli + DoH, RxJava 1 (kompatibilitas ekstensi), `WorkManager` `2.9.1`, `Jsoup` `1.18.3`, Coil `2.7.0`, Kotlinx Serialization JSON + Okio `1.7.3`, `ProfileInstaller` `1.4.1`
 - **Target SDK:** `minSdk = 26` (Android 8.0) • `compileSdk = 35` • `targetSdk = 35` (Android 15)
-- **Pengujian:** JUnit 4, Robolectric `4.14.1` (Native Skia), Compose UI Test, Room & WorkManager Testing (**39 suite / 156 test lulus**, **0 lint error**)
+- **Pengujian:** JUnit 4, Robolectric `4.14.1` (Native Skia), Compose UI Test, Room & WorkManager Testing (**43 suite / 178 test lulus**, **0 lint error**)
 
 **Signed Production Release:**
 Buat file lokal `keystore.properties` (sudah diabaikan `.gitignore`) atau atur variabel lingkungan `MANGAFLOW_KEYSTORE_PATH`, `MANGAFLOW_KEYSTORE_PASSWORD`, `MANGAFLOW_KEY_ALIAS`, dan `MANGAFLOW_KEY_PASSWORD`, lalu jalankan:
@@ -103,7 +108,7 @@ Buat file lokal `keystore.properties` (sudah diabaikan `.gitignore`) atau atur v
 </details>
 
 <details>
-<summary><strong>Ringkasan Tahapan Pengembangan (Phase 0–15, v1.2.0 & v1.3.0)</strong></summary>
+<summary><strong>Ringkasan Tahapan Pengembangan (Phase 0–15, v1.2.0 – v1.4.2)</strong></summary>
 
 | Tahap | Fokus Pengembangan | Status |
 | --- | --- | --- |
@@ -116,6 +121,9 @@ Buat file lokal `keystore.properties` (sudah diabaikan `.gitignore`) atau atur v
 | **Phase 14** | Multi-select library batch actions, filter detail chapter, & pembersihan riwayat baca | Selesai |
 | **Phase 15** | Konektor MangaDex/OPDS/JSON/HTML Preset, `In-App Browser` + cookie bridge, & Room v5 sinkronisasi otomatis | Selesai |
 | **v1.2.0 (Hardening A–C)** | Perbaikan form & validasi Source Manager, dukungan server LAN HTTP auth/cookie, perbaikan webtoon strip/CDN streaming/scroll/selector/anti-bot 429, hardening Worker & Browser cookies, dokumentasi & legal | Selesai |
-| **v1.3.0 (PDF, Webtoon & Kotatsu UX)** | Dukungan lokal `.pdf` (`PdfRenderer <=1440px`), preset 1-tap Webtoon & perbaikan Single Page / tap tengah HUD, transisi Kotatsu, katalog utama source (`SourceCatalogScreen`) + GC cache browse, bootstrap MangaDex + rate limiter + Quick Setup 1-tap, default HTML `{baseUrl}/search?q={query}` | Selesai |
+| **v1.3.0 (PDF, Webtoon & Kotatsu UX)** | Dukungan lokal `.pdf` (`PdfRenderer <=1440px`), preset 1-tap Webtoon & perbaikan Single Page / tap tengah HUD, transisi Kotatsu, katalog utama source (`SourceCatalogScreen`) + GC cache browse, bootstrap MangaDex + rate limiter + Quick Setup 1-tap | Selesai |
+| **v1.4.0 (External Extensions Host)** | Repositori ekstensi eksternal netral, shim kompatibel Mihon/Tachiyomi (`Injekt`, `HttpSource`, `ParsedHttpSource`), trust-gated `ChildFirstPathClassLoader`, installer APK `PackageInstaller`, `ExtensionManager`, dan layar `ExtensionsScreen` (Safe Mode, NSFW toggle, Trust SHA-256) | Selesai |
+| **v1.4.1 (R8 Startup Hotfix)** | Perbaikan crash startup R8 Full Mode pada `ExtensionHostInjektBootstrap` (`ClassTypeReference` + aturan ProGuard `TypeReference`) | Selesai |
+| **v1.4.2 (TachiyomiX 1.6 & Index v2)** | Dukungan ekstensi `tachiyomix 1.6` (`getMangaUpdate`, `getHomeUrl`, `memo`, manifest `tachiyomix.*`, rentang API `1.3–1.6`), parser format indeks TachiyomiX JSON object & Protobuf (`index.pb`/gzip), serta perbaikan tampilan error & empty-state | Selesai |
 
 </details>
