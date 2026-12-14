@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.source.model
 
 import java.io.Serializable
+import kotlinx.serialization.json.JsonObject
 
 interface SManga : Serializable {
 
@@ -13,6 +14,7 @@ interface SManga : Serializable {
     var status: Int
     var thumbnail_url: String?
     var update_strategy: UpdateStrategy
+    var memo: JsonObject
     var initialized: Boolean
 
     fun getGenres(): List<String>? {
@@ -27,6 +29,7 @@ interface SManga : Serializable {
         if (other.genre != null) genre = other.genre
         if (other.thumbnail_url != null) thumbnail_url = other.thumbnail_url
         status = other.status
+        if (other.memo.isNotEmpty()) memo = other.memo
         if (!initialized) initialized = other.initialized
     }
 

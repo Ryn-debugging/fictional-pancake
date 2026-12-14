@@ -2,6 +2,14 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.2] — 2026-12-14
+### Added
+- **TachiyomiX 1.6 Extension Compatibility**: Upgraded extension host shims (`Source`, `CatalogueSource`, `HttpSource`, `SManga`, `SChapter`, `SMangaUpdate`) with `getMangaUpdate`, `getHomeUrl`, `memo`, and open legacy helpers so extensions targeting Mihon 0.20+ (`tachiyomix 1.6`) load and run cleanly alongside legacy 1.3–1.5 extensions.
+- **TachiyomiX Index Format (JSON & Protobuf)**: `ExtensionRepoRepository` now parses TachiyomiX JSON object (`extensionList.extensions` / `extensionListUrl`) and binary Protobuf (`index.pb` / gzipped) repositories in addition to legacy `index.min.json` arrays, with automatic fallback probing.
+- **TachiyomiX Manifest Metadata**: `ExtensionLoader` now reads `tachiyomix.extensionLib`, `tachiyomix.name`, and `tachiyomix.contentWarning` metadata and accepts API versions `1.3–1.6`.
+### Fixed
+- Surfaced repository index fetch errors after adding a repo and added an explicit empty-state with Refresh action on the Available extensions tab.
+
 ## [1.4.1] — 2026-12-14
 
 ### Fixed

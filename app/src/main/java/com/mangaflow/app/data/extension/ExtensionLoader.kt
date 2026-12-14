@@ -66,15 +66,29 @@ class ExtensionLoader(
         val pkgName = pkgInfo.packageName
         val appInfo = pkgInfo.applicationInfo
         val metaData = appInfo?.metaData
-        val rawName = runCatching {
-            appInfo?.loadLabel(context.packageManager)?.toString()
-        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: pkgName
+        val rawName = metaData?.getString(METADATA_TACHIYOMIX_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: runCatching {
+                appInfo?.loadLabel(context.packageManager)?.toString()
+            }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: pkgName
         val cleanName = rawName.removePrefix(EXTENSION_NAME_PREFIX).trim().ifEmpty { rawName }
         val versionName = pkgInfo.versionName.orEmpty().ifBlank { "0.0.0" }
         val versionCode = extractVersionCode(pkgInfo)
-        val libVersion = parseLibVersion(versionName)
+        // Android may parse numeric <meta-data android:value="1.6" /> as Float or String; convert safely
+        @Suppress("DEPRECATION")
+        val metaLibRaw = metaData?.get(METADATA_TACHIYOMIX_EXTENSION_LIB)?.toString()
+        val libVersion = metaLibRaw?.let(::parseLibVersion) ?: parseLibVersion(versionName)
         val lang = extractLanguageFromPackage(pkgName)
-        val isNsfw = (metaData?.getInt(METADATA_NSFW, 0) ?: 0) == 1
+        val contentWarning = if (metaData != null && metaData.containsKey(METADATA_TACHIYOMIX_CONTENT_WARNING)) {
+            metaData.getInt(METADATA_TACHIYOMIX_CONTENT_WARNING, 0)
+        } else {
+            -1
+        }
+        val isNsfw = if (contentWarning >= 0) {
+            contentWarning >= 2
+        } else {
+            (metaData?.getInt(METADATA_NSFW, 0) ?: 0) == 1
+        }
         val rawClasses = metaData?.getString(METADATA_SOURCE_CLASS).orEmpty()
         val isEnabled = trustStore.isExtensionEnabled(pkgName)
 
@@ -338,11 +352,14 @@ class ExtensionLoader(
         const val METADATA_SOURCE_CLASS = "tachiyomi.extension.class"
         const val METADATA_SOURCE_FACTORY = "tachiyomi.extension.factory"
         const val METADATA_NSFW = "tachiyomi.extension.nsfw"
+        const val METADATA_TACHIYOMIX_NAME = "tachiyomix.name"
+        const val METADATA_TACHIYOMIX_CONTENT_WARNING = "tachiyomix.contentWarning"
+        const val METADATA_TACHIYOMIX_EXTENSION_LIB = "tachiyomix.extensionLib"
         const val EXTENSION_NAME_PREFIX = "Tachiyomi: "
 
-        /** Supported Mihon/Tachiyomi `extensions-lib` API range verified against Phase 2 shims. */
+        /** Supported Mihon/Tachiyomi `extensions-lib` (1.3–1.5) & `tachiyomix` (1.6) API range. */
         const val LIB_VERSION_MIN = 1.3
-        const val LIB_VERSION_MAX = 1.5
+        const val LIB_VERSION_MAX = 1.6
 
         @Suppress("DEPRECATION")
         val PACKAGE_FLAGS: Int =
@@ -379,7 +396,10 @@ class ExtensionLoader(
             if (trimmed.isEmpty()) return null
             val parts = trimmed.split('.')
             if (parts.size < 2) return trimmed.toDoubleOrNull()
-            return "${parts[0]}.${parts[1]}".toDoubleOrNull()
+            val major = parts[0].takeWhile { it.isDigit() }
+            val minor = parts[1].takeWhile { it.isDigit() }
+            if (major.isEmpty() || minor.isEmpty()) return null
+            return "$major.$minor".toDoubleOrNull()
         }
 
         fun isSupportedLibVersion(libVersion: Double): Boolean =

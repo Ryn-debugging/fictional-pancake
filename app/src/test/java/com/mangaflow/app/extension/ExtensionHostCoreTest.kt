@@ -110,8 +110,9 @@ class ExtensionHostCoreTest {
         assertTrue(ExtensionLoader.isSupportedLibVersion(1.3))
         assertTrue(ExtensionLoader.isSupportedLibVersion(1.4))
         assertTrue(ExtensionLoader.isSupportedLibVersion(1.5))
+        assertTrue(ExtensionLoader.isSupportedLibVersion(1.6))
         assertFalse(ExtensionLoader.isSupportedLibVersion(1.2))
-        assertFalse(ExtensionLoader.isSupportedLibVersion(1.6))
+        assertFalse(ExtensionLoader.isSupportedLibVersion(1.7))
 
         assertTrue(ChildFirstPathClassLoader.shouldLoadParentFirst("eu.kanade.tachiyomi.source.online.HttpSource"))
         assertTrue(ChildFirstPathClassLoader.shouldLoadParentFirst("uy.kohesive.injekt.InjektKt"))
@@ -456,6 +457,244 @@ class ExtensionHostCoreTest {
         val res = installer.downloadApkBounded("https://repo.example.org/apk/big.apk", target)
         assertTrue(res is AppResult.Error)
         assertTrue((res as AppResult.Error).message.contains("32 MiB"))
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. TachiyomiX 1.6 support (manifest metadata, suspend API, JSON & Protobuf index)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `ExtensionLoader accepts tachiyomix 1_6 manifest metadata and version 1_6_16`() {
+        val loader = ExtensionLoader(
+            context = app,
+            trustStore = trustStore,
+            dispatchers = dispatchers,
+            classLoaderFactory = { _, _, parent -> parent }
+        )
+        val pkgInfo = buildFakeExtensionPackageInfo(
+            pkgName = "eu.kanade.tachiyomi.extension.id.modern",
+            versionName = "1.6.16",
+            sourceClass = FakeFactoryExtension::class.java.name
+        ).apply {
+            applicationInfo!!.metaData!!.apply {
+                putString(ExtensionLoader.METADATA_TACHIYOMIX_NAME, "Modern ID Source")
+                putFloat(ExtensionLoader.METADATA_TACHIYOMIX_EXTENSION_LIB, 1.6f)
+                putInt(ExtensionLoader.METADATA_TACHIYOMIX_CONTENT_WARNING, 2)
+            }
+        }
+
+        val untrusted = loader.loadExtensionPackage(pkgInfo, safeMode = false)
+        assertEquals(ExtensionTrustState.UNTRUSTED, untrusted.extension.trustState)
+        assertEquals("Modern ID Source", untrusted.extension.name)
+        assertEquals(1.6, untrusted.extension.libVersion, 0.01)
+        assertTrue(untrusted.extension.isNsfw)
+        assertNull(untrusted.extension.incompatibilityReason)
+
+        trustStore.trust(pkgInfo.packageName, untrusted.extension.signatureHash)
+        val trusted = loader.loadExtensionPackage(pkgInfo, safeMode = false)
+        assertEquals(ExtensionTrustState.TRUSTED, trusted.extension.trustState)
+        assertEquals(1, trusted.loadedSources.size)
+    }
+
+    @Test
+    fun `ExtensionConnectorAdapter supports pure tachiyomix 1_6 suspend HttpSource with getMangaUpdate and memo`() = runTest {
+        val modernSource = object : HttpSource() {
+            override val name = "Modern16"
+            override val baseUrl = "https://modern16.invalid"
+            override val lang = "id"
+            override val supportsLatest = true
+
+            override suspend fun getPopularManga(page: Int): MangasPage = MangasPage(
+                mangas = listOf(
+                    SManga.create().apply {
+                        url = "/series/1"
+                        title = "Modern Title"
+                        memo = kotlinx.serialization.json.JsonObject(
+                            mapOf("custom.key" to kotlinx.serialization.json.JsonPrimitive("val"))
+                        )
+                    }
+                ),
+                hasNextPage = false
+            )
+
+            override suspend fun getMangaUpdate(
+                manga: SManga,
+                chapters: List<SChapter>,
+                fetchDetails: Boolean,
+                fetchChapters: Boolean
+            ): eu.kanade.tachiyomi.source.model.SMangaUpdate {
+                val updatedManga = SManga.create().apply {
+                    url = manga.url
+                    title = "Modern Full Details"
+                    author = "Author 16"
+                    status = SManga.ONGOING
+                }
+                val updatedChapters = listOf(
+                    SChapter.create().apply {
+                        url = "/ch/1"
+                        name = "Chapter 1"
+                        chapter_number = 1f
+                        memo = kotlinx.serialization.json.JsonObject(emptyMap())
+                    }
+                )
+                return eu.kanade.tachiyomi.source.model.SMangaUpdate(
+                    manga = if (fetchDetails) updatedManga else manga,
+                    chapters = if (fetchChapters) updatedChapters else chapters
+                )
+            }
+
+            override suspend fun getPageList(chapter: SChapter): List<Page> = listOf(
+                Page(0, "", "https://cdn.modern16.invalid/1.webp")
+            )
+        }
+
+        assertEquals("https://modern16.invalid", modernSource.getHomeUrl())
+
+        val adapter = ExtensionConnectorAdapter(
+            pkgName = "eu.kanade.tachiyomi.extension.id.modern16",
+            catalogueSource = modernSource,
+            dispatchers = dispatchers
+        )
+        val cfg = SourceConfiguration(sourceId = adapter.metadata.sourceId)
+
+        val popular = adapter.searchManga(SourceSearchQuery(query = "", page = 1), cfg)
+        assertTrue(popular is AppResult.Success)
+        assertEquals("Modern Title", (popular as AppResult.Success).data.items.single().title)
+
+        val details = adapter.getMangaDetails("/series/1", cfg)
+        assertTrue(details is AppResult.Success)
+        assertEquals("Modern Full Details", (details as AppResult.Success).data.title)
+        assertEquals("Author 16", details.data.author)
+
+        val chapters = adapter.getChapterList("/series/1", cfg)
+        assertTrue(chapters is AppResult.Success)
+        assertEquals(1, (chapters as AppResult.Success).data.size)
+        assertEquals("Chapter 1", chapters.data.single().title)
+
+        val pages = adapter.getPageList("/ch/1", cfg)
+        assertTrue(pages is AppResult.Success)
+        assertEquals("https://cdn.modern16.invalid/1.webp", (pages as AppResult.Success).data.single().imageUrlOrUri)
+    }
+
+    @Test
+    fun `ExtensionRepoRepository parses TachiyomiX JSON object and Protobuf index formats`() {
+        assertEquals(
+            "https://store.example.org/repo",
+            ExtensionRepoRepository.normalizeRepoBaseUrl("https://store.example.org/repo/index.pb")
+        )
+        assertEquals(
+            "https://store.example.org/repo",
+            ExtensionRepoRepository.normalizeRepoBaseUrl("https://store.example.org/repo/index.pb.gz")
+        )
+
+        val tachiyomixJson = """
+            {
+              "name": "Example Store",
+              "badgeLabel": "EX",
+              "signingKey": "abcdef1234",
+              "extensionList": {
+                "extensions": [
+                  {
+                    "name": "Sample Modern",
+                    "packageName": "eu.kanade.tachiyomi.extension.id.samplemodern",
+                    "resources": {
+                      "apkUrl": "https://cdn.example.org/releases/samplemodern-v1.6.5.apk",
+                      "iconUrl": "https://cdn.example.org/icons/samplemodern.png"
+                    },
+                    "extensionLib": "1.6",
+                    "versionCode": 42,
+                    "versionName": "1.6.5",
+                    "contentWarning": "CONTENT_WARNING_SAFE",
+                    "sources": [
+                      {
+                        "id": 9991,
+                        "name": "Sample Modern",
+                        "language": "id",
+                        "homeUrl": "https://samplemodern.invalid"
+                      }
+                    ]
+                  },
+                  {
+                    "name": "Adult Ext",
+                    "packageName": "eu.kanade.tachiyomi.extension.en.adult",
+                    "resources": {
+                      "apkUrl": "https://cdn.example.org/releases/adult-v1.6.1.apk",
+                      "iconUrl": "https://cdn.example.org/icons/adult.png"
+                    },
+                    "extensionLib": "1.6",
+                    "versionCode": 10,
+                    "versionName": "1.6.1",
+                    "contentWarning": "CONTENT_WARNING_NSFW",
+                    "sources": []
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsedJson = ExtensionRepoRepository.parseIndexJson(tachiyomixJson, "https://store.example.org/repo")
+        assertEquals(2, parsedJson.size)
+        val first = parsedJson[0]
+        assertEquals("eu.kanade.tachiyomi.extension.id.samplemodern", first.pkgName)
+        assertEquals("Sample Modern", first.name)
+        assertEquals("id", first.lang)
+        assertEquals(42L, first.versionCode)
+        assertEquals("1.6.5", first.versionName)
+        assertEquals("https://cdn.example.org/releases/samplemodern-v1.6.5.apk", first.apkUrl)
+        assertEquals("https://cdn.example.org/icons/samplemodern.png", first.iconUrl)
+        assertFalse(first.isNsfw)
+        assertEquals(1, first.sources.size)
+        assertEquals("https://samplemodern.invalid", first.sources.single().baseUrl)
+
+        val second = parsedJson[1]
+        assertTrue(second.isNsfw)
+        assertEquals("en", second.lang)
+
+        // Build minimal Protobuf binary for Index { extensionList (101) { extensions (1) { ... } } }
+        fun encodeVarint(value: Long): ByteArray {
+            val out = mutableListOf<Byte>()
+            var v = value
+            while (true) {
+                if ((v and 0x7FL.inv()) == 0L) {
+                    out.add(v.toByte())
+                    break
+                }
+                out.add(((v and 0x7FL) or 0x80L).toByte())
+                v = v ushr 7
+            }
+            return out.toByteArray()
+        }
+        fun fieldLen(fieldNum: Int, payload: ByteArray): ByteArray =
+            encodeVarint(((fieldNum shl 3) or 2).toLong()) + encodeVarint(payload.size.toLong()) + payload
+        fun fieldStr(fieldNum: Int, s: String): ByteArray = fieldLen(fieldNum, s.toByteArray(Charsets.UTF_8))
+        fun fieldVarint(fieldNum: Int, v: Long): ByteArray =
+            encodeVarint(((fieldNum shl 3) or 0).toLong()) + encodeVarint(v)
+
+        val resourcesMsg = fieldStr(1, "https://cdn.example.org/proto.apk") +
+            fieldStr(2, "https://cdn.example.org/proto.png")
+        val sourceMsg = fieldVarint(1, 12345L) + fieldStr(2, "Proto Src") +
+            fieldStr(3, "id") + fieldStr(4, "https://proto.invalid")
+        val extMsg = fieldStr(1, "Proto Ext") +
+            fieldStr(2, "eu.kanade.tachiyomi.extension.id.proto") +
+            fieldLen(3, resourcesMsg) +
+            fieldStr(4, "1.6") +
+            fieldVarint(5, 77L) +
+            fieldStr(6, "1.6.7") +
+            fieldVarint(7, 1L) +
+            fieldLen(8, sourceMsg)
+        val extListMsg = fieldLen(1, extMsg)
+        val indexMsg = fieldStr(1, "Proto Store") + fieldLen(101, extListMsg)
+
+        val parsedProto = ExtensionRepoRepository.parseIndexBytes(indexMsg, "https://store.example.org/repo")
+        assertEquals(1, parsedProto.extensions.size)
+        val protoExt = parsedProto.extensions.single()
+        assertEquals("eu.kanade.tachiyomi.extension.id.proto", protoExt.pkgName)
+        assertEquals("Proto Ext", protoExt.name)
+        assertEquals("id", protoExt.lang)
+        assertEquals(77L, protoExt.versionCode)
+        assertEquals("1.6.7", protoExt.versionName)
+        assertEquals("https://cdn.example.org/proto.apk", protoExt.apkUrl)
+        assertFalse(protoExt.isNsfw)
     }
 
     // -------------------------------------------------------------------------

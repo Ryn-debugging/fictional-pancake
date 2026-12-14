@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.mangaflow.app.core.common.AppResult
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
@@ -145,5 +146,41 @@ class ExtensionsScreenUiTest {
         composeRule.onNodeWithTag("repo_dialog_add_button").performClick()
         assertTrue(addedRepoUrl == "https://custom.example.org/index.min.json")
         composeRule.onNodeWithTag("repo_dialog_close_button").performClick()
+    }
+
+    @Test
+    fun `Available tab shows empty state with Refresh button when repos exist but index is empty`() {
+        var refreshCount = 0
+        composeRule.setContent {
+            MangaFlowTheme(themeMode = ThemeMode.DARK) {
+                ExtensionsScreen(
+                    uiState = ExtensionsUiState(
+                        repos = listOf(ExtensionRepo(baseUrl = "https://repo.example.org", name = "My Repo")),
+                        available = emptyList(),
+                        isRefreshing = false
+                    ),
+                    onNavigateBack = {},
+                    onRefresh = { refreshCount++ },
+                    onSearchQueryChange = {},
+                    onSelectLanguage = {},
+                    onToggleSafeMode = {},
+                    onToggleShowNsfw = {},
+                    onTrustExtension = { _, _ -> },
+                    onRevokeTrust = {},
+                    onToggleExtensionEnabled = { _, _ -> },
+                    onInstallExtension = {},
+                    onUninstallExtension = {},
+                    onAddRepo = { _, _ -> },
+                    onRemoveRepo = {},
+                    onBrowseSource = {},
+                    onDismissStatusMessage = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("extensions_tab_available").performClick()
+        composeRule.onNodeWithText("Belum ada ekstensi dari repositori ini.").assertIsDisplayed()
+        composeRule.onNodeWithTag("extensions_empty_refresh_button").performScrollTo().performClick()
+        assertEquals(1, refreshCount)
     }
 }

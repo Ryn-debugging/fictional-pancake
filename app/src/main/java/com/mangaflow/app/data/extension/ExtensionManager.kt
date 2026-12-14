@@ -220,7 +220,12 @@ class ExtensionManager(
     suspend fun addRepo(rawUrl: String): AppResult<ExtensionRepo> {
         val result = repoRepository.addRepo(rawUrl)
         if (result is AppResult.Success) {
-            refreshAvailableExtensions()
+            when (val refreshRes = refreshAvailableExtensions()) {
+                is AppResult.Error -> {
+                    _statusMessage.value = "Repositori tersimpan, tetapi gagal memuat daftar ekstensi: ${refreshRes.message}"
+                }
+                is AppResult.Success -> Unit
+            }
         }
         return result
     }

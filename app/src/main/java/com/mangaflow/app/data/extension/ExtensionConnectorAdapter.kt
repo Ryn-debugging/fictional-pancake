@@ -147,7 +147,12 @@ class ExtensionConnectorAdapter(
             url = sourceMangaKey
             title = ""
         }
-        val details = catalogueSource.getMangaDetails(stub)
+        val details = catalogueSource.getMangaUpdate(
+            manga = stub,
+            chapters = emptyList(),
+            fetchDetails = true,
+            fetchChapters = false
+        ).manga
         CatalogMangaDetails(
             identity = SourceMangaIdentity.of(metadata.sourceId, sourceMangaKey),
             title = details.title.ifBlank { sourceMangaKey },
@@ -167,7 +172,12 @@ class ExtensionConnectorAdapter(
             url = sourceMangaKey
             title = ""
         }
-        val chapters = catalogueSource.getChapterList(stub)
+        val chapters = catalogueSource.getMangaUpdate(
+            manga = stub,
+            chapters = emptyList(),
+            fetchDetails = false,
+            fetchChapters = true
+        ).chapters
         chapters.mapIndexed { index, ch ->
             val num = if (ch.chapter_number >= 0f) {
                 ch.chapter_number.toDouble()

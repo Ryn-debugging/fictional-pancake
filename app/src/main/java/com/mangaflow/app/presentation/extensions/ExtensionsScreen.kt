@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -258,13 +259,15 @@ fun ExtensionsScreen(
                     installedByPkg = uiState.installed.associateBy { it.pkgName },
                     installStates = uiState.installStates,
                     reposEmpty = uiState.repos.isEmpty(),
+                    isRefreshing = uiState.isRefreshing,
                     searchQuery = uiState.searchQuery,
                     selectedLanguage = uiState.selectedLanguage,
                     languages = uiState.availableLanguages,
                     onSearchQueryChange = onSearchQueryChange,
                     onSelectLanguage = onSelectLanguage,
                     onInstall = onInstallExtension,
-                    onOpenRepos = { showManageReposDialog = true }
+                    onOpenRepos = { showManageReposDialog = true },
+                    onRefresh = onRefresh
                 )
             }
         }
@@ -548,13 +551,15 @@ private fun AvailableExtensionsTab(
     installedByPkg: Map<String, InstalledExtension>,
     installStates: Map<String, ExtensionInstallState>,
     reposEmpty: Boolean,
+    isRefreshing: Boolean,
     searchQuery: String,
     selectedLanguage: String?,
     languages: List<String>,
     onSearchQueryChange: (String) -> Unit,
     onSelectLanguage: (String?) -> Unit,
     onInstall: (AvailableExtension) -> Unit,
-    onOpenRepos: () -> Unit
+    onOpenRepos: () -> Unit,
+    onRefresh: () -> Unit
 ) {
     if (reposEmpty) {
         Column(
@@ -577,7 +582,7 @@ private fun AvailableExtensionsTab(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "MangaFlow bersifat netral dan tidak menyertakan URL repositori pihak ketiga. Tambahkan URL HTTPS index.min.json milik Anda sendiri.",
+                text = "MangaFlow bersifat netral dan tidak menyertakan URL repositori pihak ketiga. Tambahkan URL HTTPS index.min.json atau index.pb milik Anda sendiri.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -630,6 +635,49 @@ private fun AvailableExtensionsTab(
                     )
                 }
             }
+        }
+
+        if (available.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = when {
+                        isRefreshing -> "Memuat daftar ekstensi…"
+                        searchQuery.isNotBlank() || selectedLanguage != null ->
+                            "Tidak ada ekstensi yang cocok dengan filter."
+                        else -> "Belum ada ekstensi dari repositori ini."
+                    },
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                if (!isRefreshing && searchQuery.isBlank() && selectedLanguage == null) {
+                    Text(
+                        text = "Tekan Muat Ulang atau periksa apakah URL repositori mengarah ke index.min.json / index.pb yang valid.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FilledTonalButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.testTag("extensions_empty_refresh_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Muat Ulang")
+                    }
+                }
+            }
+            return
         }
 
         LazyColumn(
