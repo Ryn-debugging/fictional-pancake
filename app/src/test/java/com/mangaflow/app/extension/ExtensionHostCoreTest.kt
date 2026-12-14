@@ -697,6 +697,17 @@ class ExtensionHostCoreTest {
         assertFalse(protoExt.isNsfw)
     }
 
+    @Test
+    fun `NetworkHelper default client registers UncaughtExceptionInterceptor first and UserAgentInterceptor second`() {
+        val helper = eu.kanade.tachiyomi.network.NetworkHelper(app)
+        val interceptors = helper.client.interceptors
+        assertTrue(interceptors.size >= 2)
+        assertTrue(interceptors[0] is eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor)
+        assertEquals("UncaughtExceptionInterceptor", interceptors[0]::class.java.simpleName)
+        assertTrue(interceptors[1] is eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor)
+        assertEquals("UserAgentInterceptor", interceptors[1]::class.java.simpleName)
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

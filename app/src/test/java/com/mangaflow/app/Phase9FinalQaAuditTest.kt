@@ -270,8 +270,8 @@ class Phase9FinalQaAuditUnitTest {
 
         val session2 = openSession()
         try {
-            assertEquals("1.4.2", BuildConfig.VERSION_NAME)
-            assertEquals(142, BuildConfig.VERSION_CODE)
+            assertEquals("1.4.3", BuildConfig.VERSION_NAME)
+            assertEquals(143, BuildConfig.VERSION_CODE)
             assertEquals("com.mangaflow.app", BuildConfig.APPLICATION_ID)
 
             assertEquals(ThemeMode.LIGHT, session2.themePreferencesRepository.themeMode.value)

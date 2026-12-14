@@ -2,6 +2,10 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.3] — 2026-12-14
+### Fixed
+- **Extension `NetworkHelper` Interceptor Compatibility**: Added named `UncaughtExceptionInterceptor` (registered first) and `UserAgentInterceptor` (registered second) in `eu.kanade.tachiyomi.network.interceptor` and `NetworkHelper.client`, resolving `IllegalStateException: UncaughtExceptionInterceptor must be present in default client` thrown by TachiyomiX 1.6 / Keiyoushi extensions when browsing catalogs.
+
 ## [1.4.2] — 2026-12-14
 ### Added
 - **TachiyomiX 1.6 Extension Compatibility**: Upgraded extension host shims (`Source`, `CatalogueSource`, `HttpSource`, `SManga`, `SChapter`, `SMangaUpdate`) with `getMangaUpdate`, `getHomeUrl`, `memo`, and open legacy helpers so extensions targeting Mihon 0.20+ (`tachiyomix 1.6`) load and run cleanly alongside legacy 1.3–1.5 extensions.

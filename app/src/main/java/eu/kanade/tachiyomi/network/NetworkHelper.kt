@@ -2,10 +2,11 @@ package eu.kanade.tachiyomi.network
 
 import android.content.Context
 import com.mangaflow.app.BuildConfig
+import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
+import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import java.io.File
 import java.util.concurrent.TimeUnit
 import okhttp3.Cache
-import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.brotli.BrotliInterceptor
 
@@ -20,18 +21,6 @@ open class NetworkHelper(
 
     open val cookieJar: AndroidCookieJar = AndroidCookieJar()
 
-    private val userAgentInterceptor = Interceptor { chain ->
-        val original = chain.request()
-        val requestWithUa = if (original.header("User-Agent").isNullOrBlank()) {
-            original.newBuilder()
-                .header("User-Agent", defaultUserAgentProvider())
-                .build()
-        } else {
-            original
-        }
-        chain.proceed(requestWithUa)
-    }
-
     open val client: OkHttpClient by lazy {
         val cacheDir = File(context.cacheDir, "network_cache")
         val cacheSize = 5L * 1024L * 1024L // 5 MiB
@@ -41,8 +30,9 @@ open class NetworkHelper(
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(2, TimeUnit.MINUTES)
             .cache(Cache(cacheDir, cacheSize))
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
             .addInterceptor(BrotliInterceptor)
-            .addInterceptor(userAgentInterceptor)
             .build()
     }
 
