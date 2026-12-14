@@ -106,7 +106,8 @@ class SourceCatalogViewModel(
                     baseUrl = resolvedBaseUrl,
                     allowLocalCleartextHttp = config?.allowLocalCleartextHttp ?: false,
                     connectorType = metadata?.connectorType ?: SourceConnectorType.AUTHORIZED_JSON,
-                    supportsSortTabs = metadata?.connectorType == SourceConnectorType.MANGADEX_API,
+                    supportsSortTabs = metadata?.connectorType == SourceConnectorType.MANGADEX_API ||
+                        (connector as? com.mangaflow.app.data.extension.ExtensionConnectorAdapter)?.supportsLatest == true,
                     isLoadingInitial = true,
                     loadError = null,
                     loadMoreError = null,

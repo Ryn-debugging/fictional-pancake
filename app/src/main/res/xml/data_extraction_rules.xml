@@ -4,18 +4,22 @@
         <include domain="sharedpref" path="." />
         <include domain="database" path="." />
         <include domain="file" path="." />
+        <exclude domain="sharedpref" path="extension_trust.xml" />
         <exclude domain="file" path="thumbnails/" />
         <exclude domain="file" path="downloads/" />
         <exclude domain="file" path="security/" />
         <exclude domain="file" path="search_history.json" />
+        <exclude domain="file" path="extension_repos.json" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
         <include domain="database" path="." />
         <include domain="file" path="." />
+        <exclude domain="sharedpref" path="extension_trust.xml" />
         <exclude domain="file" path="thumbnails/" />
         <exclude domain="file" path="downloads/" />
         <exclude domain="file" path="security/" />
         <exclude domain="file" path="search_history.json" />
+        <exclude domain="file" path="extension_repos.json" />
     </device-transfer>
 </data-extraction-rules>

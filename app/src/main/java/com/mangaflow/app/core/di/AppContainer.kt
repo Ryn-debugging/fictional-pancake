@@ -72,6 +72,10 @@ interface AppContainer {
     val sourceHttpTransport: SourceHttpTransport
     val sourceCredentialStore: SourceCredentialStore
     val sourceEngine: MangaSourceEngine
+    val extensionTrustStore: com.mangaflow.app.data.extension.ExtensionTrustStore
+    val extensionRepoRepository: com.mangaflow.app.data.extension.ExtensionRepoRepository
+    val extensionApkInstaller: com.mangaflow.app.data.extension.ExtensionApkInstaller
+    val extensionManager: com.mangaflow.app.data.extension.ExtensionManager
 }
 
 /**
@@ -301,6 +305,56 @@ class DefaultAppContainer(
             thumbnailsRootDir = thumbnailsRootDir,
             onSourcesRestored = { sourceEngine.restorePersistedSources() },
             watchedFolderDao = database.watchedFolderDao()
+        )
+    }
+
+    private val extensionNetworkHelper: eu.kanade.tachiyomi.network.NetworkHelper by lazy {
+        runCatching {
+            uy.kohesive.injekt.Injekt.getInstance<eu.kanade.tachiyomi.network.NetworkHelper>(
+                uy.kohesive.injekt.api.fullType<eu.kanade.tachiyomi.network.NetworkHelper>().type
+            )
+        }.getOrElse {
+            eu.kanade.tachiyomi.network.NetworkHelper(applicationContext)
+        }
+    }
+
+    override val extensionTrustStore: com.mangaflow.app.data.extension.ExtensionTrustStore by lazy {
+        com.mangaflow.app.data.extension.ExtensionTrustStore(applicationContext)
+    }
+
+    override val extensionRepoRepository: com.mangaflow.app.data.extension.ExtensionRepoRepository by lazy {
+        com.mangaflow.app.data.extension.ExtensionRepoRepository(
+            storageFile = File(
+                applicationContext.filesDir,
+                com.mangaflow.app.data.extension.ExtensionRepoRepository.DEFAULT_FILE_NAME
+            ),
+            httpClient = extensionNetworkHelper.client,
+            dispatchers = dispatchers
+        )
+    }
+
+    override val extensionApkInstaller: com.mangaflow.app.data.extension.ExtensionApkInstaller by lazy {
+        com.mangaflow.app.data.extension.ExtensionApkInstaller(
+            context = applicationContext,
+            httpClient = extensionNetworkHelper.client,
+            dispatchers = dispatchers
+        )
+    }
+
+    override val extensionManager: com.mangaflow.app.data.extension.ExtensionManager by lazy {
+        val loader = com.mangaflow.app.data.extension.ExtensionLoader(
+            context = applicationContext,
+            trustStore = extensionTrustStore,
+            dispatchers = dispatchers
+        )
+        com.mangaflow.app.data.extension.ExtensionManager(
+            context = applicationContext,
+            sourceEngine = sourceEngine,
+            trustStore = extensionTrustStore,
+            loader = loader,
+            repoRepository = extensionRepoRepository,
+            apkInstaller = extensionApkInstaller,
+            dispatchers = dispatchers
         )
     }
 }

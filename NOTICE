@@ -1,0 +1,20 @@
+MangaFlow
+Copyright 2026 MangaFlow Contributors
+
+This product includes software and open-source API compatibility contracts
+developed by or derived from the following projects:
+
+1. Mihon / Tachiyomi & extensions-lib
+   - License: Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   - Source: https://github.com/mihonapp/mihon, https://github.com/mihonapp/tachiyomix
+   - Usage: Binary-compatible host interface contracts (`eu.kanade.tachiyomi.*`)
+     enabling user-installed external extensions to run inside MangaFlow.
+
+2. Kohesive Injekt
+   - License: MIT License (https://opensource.org/licenses/MIT)
+   - Source: https://github.com/kohesive/injekt
+   - Usage: Lightweight binary-compatible dependency lookup shim (`uy.kohesive.injekt.*`)
+     for external extensions compiled against the Injekt API.
+
+3. OkHttp, Okio, RxJava, Jsoup, Coil, AndroidX, and Kotlinx libraries
+   - Licensed under the Apache License, Version 2.0 by their respective authors.

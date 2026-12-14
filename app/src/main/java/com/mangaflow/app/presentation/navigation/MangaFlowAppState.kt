@@ -46,6 +46,7 @@ class MangaFlowAppState(
                 destination.hasRoute<ReaderRoute>() ||
                 destination.hasRoute<HistoryRoute>() ||
                 destination.hasRoute<SourceManagerRoute>() ||
+                destination.hasRoute<ExtensionsRoute>() ||
                 destination.hasRoute<SourceCatalogRoute>() ||
                 destination.hasRoute<DownloadsRoute>() ||
                 destination.hasRoute<StatisticsRoute>() ||
@@ -71,6 +72,12 @@ class MangaFlowAppState(
 
     fun navigateToSourceManager() {
         navController.navigate(SourceManagerRoute) {
+            launchSingleTop = true
+        }
+    }
+
+    fun navigateToExtensions() {
+        navController.navigate(ExtensionsRoute) {
             launchSingleTop = true
         }
     }

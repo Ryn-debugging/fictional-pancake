@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Scoped cache directory for verified extension APK downloads passed to Android PackageInstaller -->
+    <cache-path
+        name="extension_apks"
+        path="extension_apks/" />
+</paths>

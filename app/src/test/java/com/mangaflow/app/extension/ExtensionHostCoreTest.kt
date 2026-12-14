@@ -1,0 +1,503 @@
+package com.mangaflow.app.extension
+
+import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.content.pm.FeatureInfo
+import android.content.pm.PackageInfo
+import android.content.pm.Signature
+import android.os.Bundle
+import androidx.test.core.app.ApplicationProvider
+import com.mangaflow.app.core.common.AppResult
+import com.mangaflow.app.core.common.DefaultDispatcherProvider
+import com.mangaflow.app.data.extension.ChildFirstPathClassLoader
+import com.mangaflow.app.data.extension.ExtensionApkInstaller
+import com.mangaflow.app.data.extension.ExtensionConnectorAdapter
+import com.mangaflow.app.data.extension.ExtensionHostInjektBootstrap
+import com.mangaflow.app.data.extension.ExtensionLoader
+import com.mangaflow.app.data.extension.ExtensionRepoRepository
+import com.mangaflow.app.data.extension.ExtensionTrustStore
+import com.mangaflow.app.domain.extension.AvailableExtension
+import com.mangaflow.app.domain.extension.ExtensionTrustState
+import com.mangaflow.app.domain.extension.InstalledExtension
+import com.mangaflow.app.domain.source.SourceBrowseSort
+import com.mangaflow.app.domain.source.SourceConfiguration
+import com.mangaflow.app.domain.source.SourceError
+import com.mangaflow.app.domain.source.SourceSearchQuery
+import com.mangaflow.app.domain.source.sourceErrorOrNull
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.SourceFactory
+import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.MangasPage
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import rx.Observable
+
+@RunWith(RobolectricTestRunner::class)
+class ExtensionHostCoreTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var app: Application
+    private lateinit var trustStore: ExtensionTrustStore
+    private val dispatchers = DefaultDispatcherProvider()
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        ExtensionHostInjektBootstrap.register(app)
+        trustStore = ExtensionTrustStore(app)
+        trustStore.clearAllTrust()
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. ExtensionTrustStore
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `ExtensionTrustStore enforces explicit trust, revokes on signature change, and defaults NSFW and SafeMode OFF`() {
+        val pkg = "eu.kanade.tachiyomi.extension.en.sample"
+        assertFalse(trustStore.isShowNsfwEnabled())
+        assertFalse(trustStore.isSafeModeEnabled())
+        assertFalse(trustStore.isTrusted(pkg, "aabbcc"))
+
+        trustStore.trust(pkg, "AABBCC")
+        assertTrue(trustStore.isTrusted(pkg, "aabbcc"))
+        assertEquals("aabbcc", trustStore.getTrustedSignature(pkg))
+
+        // Fingerprint changed after update -> trust automatically revoked!
+        assertFalse(trustStore.isTrusted(pkg, "ddeeff"))
+        assertNull(trustStore.getTrustedSignature(pkg))
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. ExtensionLoader: class resolution, API range, parent-first rules, trust gate
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `ExtensionLoader resolves relative and multi-class names and validates API range`() {
+        assertEquals(
+            listOf("com.ext.en.foo.MySource", "com.other.BarSource"),
+            ExtensionLoader.resolveClassNames("com.ext.en.foo", ".MySource; com.other.BarSource ; ")
+        )
+        assertEquals(1.4, ExtensionLoader.parseLibVersion("1.4.25")!!, 0.001)
+        assertTrue(ExtensionLoader.isSupportedLibVersion(1.3))
+        assertTrue(ExtensionLoader.isSupportedLibVersion(1.4))
+        assertTrue(ExtensionLoader.isSupportedLibVersion(1.5))
+        assertFalse(ExtensionLoader.isSupportedLibVersion(1.2))
+        assertFalse(ExtensionLoader.isSupportedLibVersion(1.6))
+
+        assertTrue(ChildFirstPathClassLoader.shouldLoadParentFirst("eu.kanade.tachiyomi.source.online.HttpSource"))
+        assertTrue(ChildFirstPathClassLoader.shouldLoadParentFirst("uy.kohesive.injekt.InjektKt"))
+        assertTrue(ChildFirstPathClassLoader.shouldLoadParentFirst("okhttp3.OkHttpClient"))
+        assertFalse(ChildFirstPathClassLoader.shouldLoadParentFirst("eu.kanade.tachiyomi.extension.en.demo.DemoSource"))
+    }
+
+    @Test
+    fun `ExtensionLoader never invokes ClassLoader for UNTRUSTED package and respects Safe Mode`() {
+        val loaderInvocations = AtomicInteger(0)
+        val loader = ExtensionLoader(
+            context = app,
+            trustStore = trustStore,
+            dispatchers = dispatchers,
+            classLoaderFactory = { _, _, parent ->
+                loaderInvocations.incrementAndGet()
+                parent
+            }
+        )
+
+        val pkgInfo = buildFakeExtensionPackageInfo(
+            pkgName = "eu.kanade.tachiyomi.extension.en.fake",
+            versionName = "1.4.5",
+            sourceClass = FakeFactoryExtension::class.java.name
+        )
+
+        // 1. UNTRUSTED -> must NOT invoke classLoaderFactory
+        val untrusted = loader.loadExtensionPackage(pkgInfo, safeMode = false)
+        assertEquals(ExtensionTrustState.UNTRUSTED, untrusted.extension.trustState)
+        assertEquals(0, loaderInvocations.get())
+        assertTrue(untrusted.loadedSources.isEmpty())
+
+        // 2. Trust signature -> now loads via factory and returns SourceFactory sources
+        trustStore.trust(pkgInfo.packageName, untrusted.extension.signatureHash)
+        val trusted = loader.loadExtensionPackage(pkgInfo, safeMode = false)
+        assertEquals(ExtensionTrustState.TRUSTED, trusted.extension.trustState)
+        assertEquals(1, loaderInvocations.get())
+        assertEquals(1, trusted.loadedSources.size)
+        assertEquals("FakeFactorySrc", trusted.loadedSources.first().name)
+
+        // 3. Safe Mode -> DISABLED without loading bytecode
+        val safeModeResult = loader.loadExtensionPackage(pkgInfo, safeMode = true)
+        assertEquals(ExtensionTrustState.DISABLED, safeModeResult.extension.trustState)
+        assertEquals(1, loaderInvocations.get())
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. ExtensionConnectorAdapter: E2E, Throwable isolation, timeout, auto-disable, Cloudflare, imageCall
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `ExtensionConnectorAdapter maps Popular, Latest, Search, Details, Chapters, Pages, and buildImageCall`() = runTest {
+        val customHeaderSeen = mutableListOf<String?>()
+        val fakeClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                customHeaderSeen.add(chain.request().header("X-Ext-Token"))
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(byteArrayOf(1, 2, 3).toResponseBody("image/png".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val source = object : HttpSource() {
+            override val name = "StubExt"
+            override val baseUrl = "https://stub.invalid"
+            override val lang = "en"
+            override val supportsLatest = true
+            override val client: OkHttpClient = fakeClient
+
+            override fun headersBuilder() = super.headersBuilder().add("X-Ext-Token", "secret-ext")
+
+            override fun fetchPopularManga(page: Int): Observable<MangasPage> = Observable.just(
+                MangasPage(
+                    mangas = listOf(SManga.create().apply { url = "/m/1"; title = "Popular 1" }),
+                    hasNextPage = true
+                )
+            )
+
+            override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = Observable.just(
+                MangasPage(
+                    mangas = listOf(SManga.create().apply { url = "/m/2"; title = "Latest 1" }),
+                    hasNextPage = false
+                )
+            )
+
+            override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> =
+                Observable.just(
+                    MangasPage(
+                        mangas = listOf(SManga.create().apply { url = "/m/q"; title = "Found: $query" }),
+                        hasNextPage = false
+                    )
+                )
+
+            override fun fetchMangaDetails(manga: SManga): Observable<SManga> = Observable.just(
+                SManga.create().apply {
+                    url = manga.url
+                    title = "Detailed Title"
+                    author = "Jane"
+                    status = SManga.ONGOING
+                }
+            )
+
+            override fun fetchChapterList(manga: SManga): Observable<List<SChapter>> = Observable.just(
+                listOf(SChapter.create().apply { url = "/c/1"; name = "Ch 1"; chapter_number = 1f })
+            )
+
+            override fun fetchPageList(chapter: SChapter): Observable<List<Page>> = Observable.just(
+                listOf(
+                    Page(0, "https://stub.invalid/page/0", null),
+                    Page(1, "", "https://cdn.stub.invalid/img/2.png")
+                )
+            )
+
+            override fun fetchImageUrl(page: Page): Observable<String> =
+                Observable.just("https://cdn.stub.invalid/img/1.png")
+
+            override fun popularMangaRequest(page: Int): Request = GET(baseUrl)
+            override fun popularMangaParse(response: Response): MangasPage = MangasPage(emptyList(), false)
+            override fun latestUpdatesRequest(page: Int): Request = GET(baseUrl)
+            override fun latestUpdatesParse(response: Response): MangasPage = MangasPage(emptyList(), false)
+            override fun searchMangaRequest(page: Int, query: String, filters: FilterList): Request = GET(baseUrl)
+            override fun searchMangaParse(response: Response): MangasPage = MangasPage(emptyList(), false)
+            override fun mangaDetailsParse(response: Response): SManga = SManga.create()
+            override fun chapterListParse(response: Response): List<SChapter> = emptyList()
+            override fun pageListParse(response: Response): List<Page> = emptyList()
+            override fun imageUrlParse(response: Response): String = ""
+        }
+
+        val adapter = ExtensionConnectorAdapter(
+            pkgName = "eu.kanade.tachiyomi.extension.en.stub",
+            catalogueSource = source,
+            dispatchers = dispatchers
+        )
+        val cfg = SourceConfiguration(sourceId = adapter.metadata.sourceId)
+
+        val pop = adapter.searchManga(SourceSearchQuery("", 1, sortBy = SourceBrowseSort.POPULAR), cfg)
+        assertEquals("Popular 1", (pop as AppResult.Success).data.items.first().title)
+
+        val latest = adapter.searchManga(SourceSearchQuery("", 1, sortBy = SourceBrowseSort.LATEST), cfg)
+        assertEquals("Latest 1", (latest as AppResult.Success).data.items.first().title)
+
+        val search = adapter.searchManga(SourceSearchQuery("hero", 1), cfg)
+        assertEquals("Found: hero", (search as AppResult.Success).data.items.first().title)
+
+        val details = adapter.getMangaDetails("/m/1", cfg)
+        assertEquals("Detailed Title", (details as AppResult.Success).data.title)
+
+        val chapters = adapter.getChapterList("/m/1", cfg)
+        assertEquals(1, (chapters as AppResult.Success).data.size)
+
+        val pages = adapter.getPageList("/c/1", cfg)
+        assertEquals(
+            listOf("https://cdn.stub.invalid/img/1.png", "https://cdn.stub.invalid/img/2.png"),
+            (pages as AppResult.Success).data.map { it.imageUrlOrUri }
+        )
+
+        val imageCall = adapter.buildImageCall("https://cdn.stub.invalid/img/1.png")
+        assertNotNull(imageCall)
+        imageCall!!.first.newCall(imageCall.second).execute().close()
+        assertEquals(listOf("secret-ext"), customHeaderSeen)
+    }
+
+    @Test
+    fun `ExtensionConnectorAdapter isolates NoSuchMethodError, triggers auto-disable after 3 failures, and handles timeout and Cloudflare`() = runTest {
+        var disabledPkg: String? = null
+        val crashingSource = object : CatalogueSource {
+            override val id: Long = 9001L
+            override val name: String = "CrashingExt"
+            override val lang: String = "en"
+            override val supportsLatest: Boolean = false
+            override fun fetchPopularManga(page: Int): Observable<MangasPage> =
+                throw NoSuchMethodError("missing shim method")
+            override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> =
+                Observable.error(HttpException(403))
+            override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = Observable.empty()
+            override fun getFilterList(): FilterList = FilterList()
+        }
+
+        val adapter = ExtensionConnectorAdapter(
+            pkgName = "eu.kanade.tachiyomi.extension.en.crashing",
+            catalogueSource = crashingSource,
+            dispatchers = dispatchers,
+            defaultTimeoutMillis = 500L,
+            maxConsecutiveFailures = 3,
+            onAutoDisable = { pkg, _ -> disabledPkg = pkg }
+        )
+        val cfg = SourceConfiguration(sourceId = adapter.metadata.sourceId, timeoutMillis = 500L)
+
+        // Cloudflare HTTP 403 maps to AccessBlocked with browser guidance
+        val cfRes = adapter.searchManga(SourceSearchQuery("test", 1), cfg)
+        assertTrue(cfRes is AppResult.Error)
+        assertTrue((cfRes as AppResult.Error).sourceErrorOrNull() is SourceError.AccessBlocked)
+        assertTrue(cfRes.message.contains("browser internal", ignoreCase = true))
+
+        // 3 consecutive NoSuchMethodError calls do NOT crash and trigger auto-disable
+        repeat(3) {
+            val err = adapter.searchManga(SourceSearchQuery("", 1), cfg)
+            assertTrue(err is AppResult.Error)
+        }
+        assertEquals("eu.kanade.tachiyomi.extension.en.crashing", disabledPkg)
+
+        // Timeout test
+        val slowSource = object : CatalogueSource {
+            override val id: Long = 9002L
+            override val name: String = "SlowExt"
+            override val lang: String = "en"
+            override val supportsLatest: Boolean = false
+            override fun fetchPopularManga(page: Int): Observable<MangasPage> = Observable.empty()
+            override suspend fun getPopularManga(page: Int): MangasPage {
+                delay(5_000L)
+                return MangasPage(emptyList(), false)
+            }
+            override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> = Observable.empty()
+            override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = Observable.empty()
+            override fun getFilterList(): FilterList = FilterList()
+        }
+        val slowAdapter = ExtensionConnectorAdapter(
+            pkgName = "eu.kanade.tachiyomi.extension.en.slow",
+            catalogueSource = slowSource,
+            dispatchers = dispatchers,
+            defaultTimeoutMillis = 100L
+        )
+        val timeoutRes = slowAdapter.searchManga(
+            SourceSearchQuery("", 1),
+            SourceConfiguration(sourceId = slowAdapter.metadata.sourceId, timeoutMillis = 100L)
+        )
+        assertTrue(timeoutRes is AppResult.Error)
+        assertTrue((timeoutRes as AppResult.Error).sourceErrorOrNull() is SourceError.Timeout)
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. ExtensionRepoRepository & ExtensionApkInstaller
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `ExtensionRepoRepository starts empty, enforces HTTPS, parses tolerant index json, and detects updates`() = runTest {
+        val repoFile = File(tempFolder.root, "extension_repos.json")
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                val body = if (url.endsWith("/repo.json")) {
+                    """{"meta":{"name":"My Custom Repo","website":"https://repo.example.org","signingKeyFingerprint":"deadbeef"}}"""
+                } else {
+                    """[
+                      {
+                        "name": "Tachiyomi: Alpha",
+                        "pkg": "eu.kanade.tachiyomi.extension.en.alpha",
+                        "apk": "tachiyomi-en.alpha-v1.4.2.apk",
+                        "lang": "en",
+                        "code": 20,
+                        "version": "1.4.2",
+                        "nsfw": 1,
+                        "sources": [
+                          {"name": "Alpha", "lang": "en", "id": 123456, "baseUrl": "https://alpha.invalid"},
+                          {"name": "Alpha 2", "lang": "id", "id": "789012", "baseUrl": "https://alpha2.invalid"}
+                        ]
+                      }
+                    ]"""
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val repo = ExtensionRepoRepository(repoFile, mockClient, dispatchers)
+
+        // Default list is strictly empty
+        assertTrue(repo.loadRepos().isEmpty())
+
+        // Rejects non-HTTPS
+        assertTrue(repo.addRepo("http://insecure.example.org/index.min.json") is AppResult.Error)
+
+        // Accepts HTTPS index.min.json and normalizes baseUrl
+        val added = repo.addRepo("https://repo.example.org/extensions/index.min.json")
+        assertTrue(added is AppResult.Success)
+        assertEquals("https://repo.example.org/extensions", (added as AppResult.Success).data.baseUrl)
+        assertEquals("My Custom Repo", added.data.name)
+        assertEquals("deadbeef", added.data.signingKeyFingerprint)
+
+        // Fetch & parse tolerant index.min.json
+        val avail = repo.fetchAllAvailableExtensions()
+        assertTrue(avail is AppResult.Success)
+        val ext = (avail as AppResult.Success).data.single()
+        assertEquals("Alpha", ext.name)
+        assertTrue(ext.isNsfw)
+        assertEquals("https://repo.example.org/extensions/apk/tachiyomi-en.alpha-v1.4.2.apk", ext.apkUrl)
+        assertEquals("https://repo.example.org/extensions/icon/eu.kanade.tachiyomi.extension.en.alpha.png", ext.iconUrl)
+        assertEquals(listOf("123456", "789012"), ext.sources.map { it.id })
+
+        // Update detection compares versionCode
+        val installedOld = InstalledExtension(
+            pkgName = ext.pkgName,
+            name = ext.name,
+            lang = "en",
+            versionName = "1.4.1",
+            versionCode = 19L,
+            libVersion = 1.4,
+            isNsfw = true,
+            signatureHash = "abc",
+            trustState = ExtensionTrustState.TRUSTED
+        )
+        val withUpdate = ExtensionRepoRepository.attachUpdateMetadata(listOf(installedOld), listOf(ext)).single()
+        assertTrue(withUpdate.hasUpdate)
+        assertEquals(20L, withUpdate.availableUpdate?.versionCode)
+    }
+
+    @Test
+    fun `ExtensionApkInstaller rejects APK exceeding 32 MiB size cap`() {
+        val oversizedClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val fakeBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "application/vnd.android.package-archive".toMediaType()
+                    override fun contentLength() = ExtensionApkInstaller.MAX_APK_SIZE_BYTES + 1024L
+                    override fun source() = okio.Buffer()
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(fakeBody)
+                    .build()
+            }
+            .build()
+
+        val installer = ExtensionApkInstaller(
+            context = app,
+            httpClient = oversizedClient,
+            dispatchers = dispatchers,
+            apkCacheDirOverride = tempFolder.root
+        )
+        val target = File(tempFolder.root, "oversized.apk")
+        val res = installer.downloadApkBounded("https://repo.example.org/apk/big.apk", target)
+        assertTrue(res is AppResult.Error)
+        assertTrue((res as AppResult.Error).message.contains("32 MiB"))
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    @Suppress("DEPRECATION")
+    private fun buildFakeExtensionPackageInfo(
+        pkgName: String,
+        versionName: String,
+        sourceClass: String
+    ): PackageInfo {
+        val pkgInfo = PackageInfo()
+        pkgInfo.packageName = pkgName
+        pkgInfo.versionName = versionName
+        pkgInfo.versionCode = 10
+        pkgInfo.reqFeatures = arrayOf(FeatureInfo().apply { name = ExtensionLoader.EXTENSION_FEATURE })
+        pkgInfo.applicationInfo = ApplicationInfo().apply {
+            packageName = pkgName
+            sourceDir = "/fake/path/ext.apk"
+            nativeLibraryDir = "/fake/lib"
+            metaData = Bundle().apply {
+                putString(ExtensionLoader.METADATA_SOURCE_CLASS, sourceClass)
+                putInt(ExtensionLoader.METADATA_NSFW, 0)
+            }
+        }
+        pkgInfo.signatures = arrayOf(Signature(byteArrayOf(10, 20, 30, 40)))
+        return pkgInfo
+    }
+
+    class FakeFactoryExtension : SourceFactory {
+        override fun createSources(): List<Source> = listOf(
+            object : CatalogueSource {
+                override val id: Long = 777L
+                override val name: String = "FakeFactorySrc"
+                override val lang: String = "en"
+                override val supportsLatest: Boolean = false
+                override fun fetchPopularManga(page: Int): Observable<MangasPage> = Observable.empty()
+                override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> = Observable.empty()
+                override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = Observable.empty()
+                override fun getFilterList(): FilterList = FilterList()
+            }
+        )
+    }
+}

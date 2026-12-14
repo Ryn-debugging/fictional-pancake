@@ -354,6 +354,7 @@ fun MangaFlowNavHost(
                     isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
                     onTogglePreviewShowcase = onTogglePreviewShowcase,
                     onOpenSourceManager = appState::navigateToSourceManager,
+                    onOpenExtensions = appState::navigateToExtensions,
                     onOpenDownloads = appState::navigateToDownloads,
                     onOpenStatistics = appState::navigateToStatistics,
                     settingsActionState = actionState,
@@ -432,7 +433,43 @@ fun MangaFlowNavHost(
                 onBrowseSource = appState::navigateToSourceCatalog,
                 onOpenLibrary = {
                     appState.navigateToTopLevelDestination(TopLevelDestination.LIBRARY)
-                }
+                },
+                onOpenExtensions = appState::navigateToExtensions
+            )
+        }
+
+        composable<ExtensionsRoute> {
+            val extVm = if (hasAppContainer) {
+                viewModel<com.mangaflow.app.presentation.extensions.ExtensionsViewModel>(
+                    factory = AppViewModelProvider.Factory
+                )
+            } else {
+                null
+            }
+            val uiState = if (extVm != null) {
+                val observed by extVm.uiState.collectAsStateWithLifecycle()
+                observed
+            } else {
+                com.mangaflow.app.presentation.extensions.ExtensionsUiState()
+            }
+
+            com.mangaflow.app.presentation.extensions.ExtensionsScreen(
+                uiState = uiState,
+                onNavigateBack = appState::navigateBack,
+                onRefresh = { extVm?.refreshAll() },
+                onSearchQueryChange = { extVm?.onSearchQueryChange(it) },
+                onSelectLanguage = { extVm?.onSelectLanguage(it) },
+                onToggleSafeMode = { extVm?.onToggleSafeMode(it) },
+                onToggleShowNsfw = { extVm?.onToggleShowNsfw(it) },
+                onTrustExtension = { pkg, sig -> extVm?.onTrustExtension(pkg, sig) },
+                onRevokeTrust = { pkg -> extVm?.onRevokeTrust(pkg) },
+                onToggleExtensionEnabled = { pkg, enabled -> extVm?.onToggleExtensionEnabled(pkg, enabled) },
+                onInstallExtension = { ext -> extVm?.onInstallExtension(ext) },
+                onUninstallExtension = { pkg -> extVm?.onUninstallExtension(pkg) },
+                onAddRepo = { url, cb -> extVm?.onAddRepo(url, cb) },
+                onRemoveRepo = { baseUrl -> extVm?.onRemoveRepo(baseUrl) },
+                onBrowseSource = appState::navigateToSourceCatalog,
+                onDismissStatusMessage = { extVm?.onDismissStatusMessage() }
             )
         }
 

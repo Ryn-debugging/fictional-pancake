@@ -1,0 +1,329 @@
+package com.mangaflow.app.data.extension
+
+import com.mangaflow.app.core.common.AppResult
+import com.mangaflow.app.core.common.DispatcherProvider
+import com.mangaflow.app.domain.model.SourceConnectorType
+import com.mangaflow.app.domain.model.SourceKind
+import com.mangaflow.app.domain.source.CatalogChapter
+import com.mangaflow.app.domain.source.CatalogMangaDetails
+import com.mangaflow.app.domain.source.CatalogMangaSummary
+import com.mangaflow.app.domain.source.CatalogPage
+import com.mangaflow.app.domain.source.CatalogSearchPage
+import com.mangaflow.app.domain.source.MangaSourceConnector
+import com.mangaflow.app.domain.source.SourceAvailabilityStatus
+import com.mangaflow.app.domain.source.SourceBrowseSort
+import com.mangaflow.app.domain.source.SourceConfiguration
+import com.mangaflow.app.domain.source.SourceError
+import com.mangaflow.app.domain.source.SourceHealthState
+import com.mangaflow.app.domain.source.SourceMangaIdentity
+import com.mangaflow.app.domain.source.SourceMetadata
+import com.mangaflow.app.domain.source.SourceSearchQuery
+import com.mangaflow.app.domain.source.toAppError
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.online.HttpSource
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+/**
+ * Adapts a dynamically loaded Mihon/Tachiyomi [CatalogueSource] into MangaFlow's
+ * [MangaSourceConnector] contract with:
+ * - Strict `catch (Throwable)` isolation (rethrowing only [CancellationException] and [OutOfMemoryError])
+ * - IO dispatcher execution with configurable timeout
+ * - Automatic extension disable callback after [maxConsecutiveFailures] consecutive crashes/linkage errors
+ * - Cloudflare / anti-bot detection guiding the user to `InAppBrowserScreen`
+ * - Direct OkHttp image call resolution via `source.client.newCall(source.imageRequest(page))`
+ */
+class ExtensionConnectorAdapter(
+    val pkgName: String,
+    val catalogueSource: CatalogueSource,
+    private val dispatchers: DispatcherProvider,
+    private val defaultTimeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    private val maxConsecutiveFailures: Int = MAX_CONSECUTIVE_FAILURES,
+    private val onAutoDisable: ((pkgName: String, reason: String) -> Unit)? = null
+) : MangaSourceConnector {
+
+    private val consecutiveFailures = AtomicInteger(0)
+
+    val httpSource: HttpSource?
+        get() = catalogueSource as? HttpSource
+
+    val supportsLatest: Boolean
+        get() = catalogueSource.supportsLatest
+
+    override val metadata: SourceMetadata = SourceMetadata(
+        sourceId = sourceIdFor(catalogueSource.id),
+        name = catalogueSource.name.ifBlank { pkgName },
+        kind = SourceKind.AUTHORIZED_REMOTE,
+        languageCode = catalogueSource.lang.ifBlank { "multi" },
+        baseUrl = (catalogueSource as? HttpSource)?.baseUrl,
+        version = "ext",
+        description = "External extension ($pkgName)",
+        supportsSearch = true,
+        supportsFilters = true,
+        isBuiltIn = false,
+        connectorType = SourceConnectorType.EXTERNAL_EXTENSION
+    )
+
+    override suspend fun checkAvailability(config: SourceConfiguration): SourceAvailabilityStatus {
+        val started = System.currentTimeMillis()
+        val result = executeIsolated(config.timeoutMillis) {
+            catalogueSource.getPopularManga(1)
+        }
+        val latency = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+        return when (result) {
+            is AppResult.Success -> SourceAvailabilityStatus(
+                state = SourceHealthState.AVAILABLE,
+                latencyMillis = latency,
+                message = "Extension reachable (${result.data.mangas.size} titles)"
+            )
+            is AppResult.Error -> {
+                val srcErr = (result.cause as? com.mangaflow.app.domain.source.SourceErrorException)?.error
+                val state = when (srcErr) {
+                    is SourceError.Timeout -> SourceHealthState.TIMEOUT
+                    is SourceError.AccessBlocked -> SourceHealthState.BLOCKED
+                    is SourceError.RateLimited -> SourceHealthState.RATE_LIMITED
+                    is SourceError.NetworkError -> SourceHealthState.OFFLINE
+                    else -> SourceHealthState.ERROR
+                }
+                SourceAvailabilityStatus(
+                    state = state,
+                    latencyMillis = latency,
+                    message = result.message
+                )
+            }
+        }
+    }
+
+    override suspend fun searchManga(
+        query: SourceSearchQuery,
+        config: SourceConfiguration
+    ): AppResult<CatalogSearchPage> = executeIsolated(config.timeoutMillis) {
+        val trimmed = query.query.trim()
+        val pageResult = when {
+            trimmed.isNotEmpty() -> catalogueSource.getSearchManga(
+                page = query.page,
+                query = trimmed,
+                filters = catalogueSource.getFilterList()
+            )
+            query.sortBy == SourceBrowseSort.LATEST && catalogueSource.supportsLatest ->
+                catalogueSource.getLatestUpdates(query.page)
+            else -> catalogueSource.getPopularManga(query.page)
+        }
+        val items = pageResult.mangas.map { manga ->
+            val key = manga.url.ifBlank { manga.title }
+            CatalogMangaSummary(
+                identity = SourceMangaIdentity.of(metadata.sourceId, key),
+                title = manga.title.ifBlank { "Untitled" },
+                author = manga.author.orEmpty(),
+                description = manga.description.orEmpty(),
+                coverUrl = manga.thumbnail_url,
+                genres = manga.getGenres().orEmpty(),
+                statusLabel = mapStatusLabel(manga.status)
+            )
+        }
+        CatalogSearchPage(
+            items = items,
+            page = query.page,
+            hasNextPage = pageResult.hasNextPage
+        )
+    }
+
+    override suspend fun getMangaDetails(
+        sourceMangaKey: String,
+        config: SourceConfiguration
+    ): AppResult<CatalogMangaDetails> = executeIsolated(config.timeoutMillis) {
+        val stub = SManga.create().apply {
+            url = sourceMangaKey
+            title = ""
+        }
+        val details = catalogueSource.getMangaDetails(stub)
+        CatalogMangaDetails(
+            identity = SourceMangaIdentity.of(metadata.sourceId, sourceMangaKey),
+            title = details.title.ifBlank { sourceMangaKey },
+            author = details.author.orEmpty(),
+            description = details.description.orEmpty(),
+            coverUrl = details.thumbnail_url,
+            genres = details.getGenres().orEmpty(),
+            statusLabel = mapStatusLabel(details.status)
+        )
+    }
+
+    override suspend fun getChapterList(
+        sourceMangaKey: String,
+        config: SourceConfiguration
+    ): AppResult<List<CatalogChapter>> = executeIsolated(config.timeoutMillis) {
+        val stub = SManga.create().apply {
+            url = sourceMangaKey
+            title = ""
+        }
+        val chapters = catalogueSource.getChapterList(stub)
+        chapters.mapIndexed { index, ch ->
+            val num = if (ch.chapter_number >= 0f) {
+                ch.chapter_number.toDouble()
+            } else {
+                (chapters.size - index).toDouble()
+            }
+            CatalogChapter(
+                sourceChapterKey = ch.url,
+                chapterNumber = num,
+                title = ch.name.ifBlank { "Chapter $num" },
+                publishedAt = ch.date_upload,
+                pageCount = 0,
+                contentUrl = (catalogueSource as? HttpSource)?.let { hs ->
+                    runCatching { hs.getChapterUrl(ch) }.getOrDefault("")
+                }.orEmpty()
+            )
+        }
+    }
+
+    override suspend fun getPageList(
+        sourceChapterKey: String,
+        config: SourceConfiguration
+    ): AppResult<List<CatalogPage>> = executeIsolated(config.timeoutMillis) {
+        val stub = SChapter.create().apply {
+            url = sourceChapterKey
+            name = ""
+        }
+        val pages = catalogueSource.getPageList(stub)
+        val hs = httpSource
+        pages.mapIndexed { idx, page ->
+            val resolvedUrl = when {
+                !page.imageUrl.isNullOrBlank() -> page.imageUrl!!
+                hs != null && page.url.isNotBlank() -> hs.getImageUrl(page)
+                else -> page.url
+            }
+            CatalogPage(
+                index = if (page.index >= 0) page.index else idx,
+                imageUrlOrUri = resolvedUrl
+            )
+        }.filter { it.imageUrlOrUri.isNotBlank() }
+    }
+
+    /**
+     * Builds an OkHttp client + [Request] pair for fetching a cover or reader page image through
+     * the extension's own [HttpSource.client] and [HttpSource.imageRequest] (so custom interceptors
+     * such as image descramblers or anti-hotlink headers run faithfully).
+     */
+    fun buildImageCall(imageUrl: String, isPageImage: Boolean = true): Pair<OkHttpClient, Request>? {
+        val hs = httpSource ?: return null
+        return try {
+            val request = if (isPageImage) {
+                hs.imageRequest(Page(index = 0, url = "", imageUrl = imageUrl))
+            } else {
+                GET(imageUrl, hs.headers)
+            }
+            hs.client to request
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (oom: OutOfMemoryError) {
+            throw oom
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private suspend fun <T> executeIsolated(
+        configTimeoutMillis: Long,
+        block: suspend () -> T
+    ): AppResult<T> {
+        val effectiveTimeout = configTimeoutMillis.coerceAtLeast(defaultTimeoutMillis)
+        return try {
+            val value = withContext(dispatchers.io) {
+                withTimeout(effectiveTimeout) {
+                    block()
+                }
+            }
+            consecutiveFailures.set(0)
+            AppResult.Success(value)
+        } catch (ce: TimeoutCancellationException) {
+            val failures = consecutiveFailures.incrementAndGet()
+            checkAutoDisable(failures, "Timeout setelah ${effectiveTimeout}ms")
+            SourceError.Timeout(metadata.sourceId, effectiveTimeout).toAppError(cause = ce)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (oom: OutOfMemoryError) {
+            throw oom
+        } catch (t: Throwable) {
+            val isFatalExtensionError = t is LinkageError ||
+                t is NoSuchMethodError ||
+                t is NoClassDefFoundError ||
+                t is AbstractMethodError ||
+                t is IncompatibleClassChangeError ||
+                t is RuntimeException
+
+            val mappedError = mapThrowableToSourceError(t)
+            if (isFatalExtensionError && mappedError !is SourceError.AccessBlocked && mappedError !is SourceError.RateLimited) {
+                val failures = consecutiveFailures.incrementAndGet()
+                checkAutoDisable(failures, "${t::class.java.simpleName}: ${t.message.orEmpty()}")
+            }
+            mappedError.toAppError(cause = t)
+        }
+    }
+
+    private fun checkAutoDisable(failures: Int, reason: String) {
+        if (failures >= maxConsecutiveFailures) {
+            onAutoDisable?.invoke(
+                pkgName,
+                "Ekstensi dinonaktifkan otomatis setelah $failures kegagalan berturut-turut ($reason)"
+            )
+        }
+    }
+
+    private fun mapThrowableToSourceError(t: Throwable): SourceError {
+        if (t is HttpException) {
+            return when (t.code) {
+                403, 503 -> SourceError.AccessBlocked(
+                    "Situs dilindungi verifikasi (HTTP ${t.code} / Cloudflare). Buka di browser internal untuk verifikasi manual lalu coba lagi."
+                )
+                429 -> SourceError.RateLimited(reason = "HTTP 429 dari ekstensi ${metadata.name}")
+                401 -> SourceError.Unauthorized("HTTP 401: Ekstensi memerlukan login di browser internal.")
+                404 -> SourceError.NotFound("HTTP 404 pada ${metadata.name}")
+                else -> SourceError.HttpStatusError(t.code, "HTTP ${t.code}")
+            }
+        }
+        val msg = t.message.orEmpty()
+        if (msg.contains("cloudflare", ignoreCase = true) ||
+            msg.contains("cf-chl", ignoreCase = true) ||
+            msg.contains("captcha", ignoreCase = true)
+        ) {
+            return SourceError.AccessBlocked(
+                "Situs dilindungi verifikasi (Cloudflare). Buka di browser internal untuk verifikasi manual lalu coba lagi."
+            )
+        }
+        if (t is IOException) {
+            return SourceError.NetworkError(msg.ifBlank { "Gagal terhubung ke server ekstensi" })
+        }
+        return SourceError.Unknown(
+            "Kesalahan ekstensi (${t::class.java.simpleName}): ${msg.ifBlank { "terjadi kegagalan internal" }}"
+        )
+    }
+
+    private fun mapStatusLabel(status: Int): String? = when (status) {
+        SManga.ONGOING -> "Ongoing"
+        SManga.COMPLETED -> "Completed"
+        SManga.LICENSED -> "Licensed"
+        SManga.PUBLISHING_FINISHED -> "Publishing Finished"
+        SManga.CANCELLED -> "Cancelled"
+        SManga.ON_HIATUS -> "On Hiatus"
+        else -> null
+    }
+
+    companion object {
+        const val SOURCE_ID_PREFIX = "ext_"
+        const val DEFAULT_TIMEOUT_MILLIS = 15_000L
+        const val MAX_CONSECUTIVE_FAILURES = 3
+
+        fun sourceIdFor(extensionSourceId: Long): String = "$SOURCE_ID_PREFIX$extensionSourceId"
+    }
+}

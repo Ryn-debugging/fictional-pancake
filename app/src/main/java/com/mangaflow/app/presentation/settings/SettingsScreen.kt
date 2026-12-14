@@ -84,6 +84,7 @@ fun SettingsScreen(
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {},
     onOpenSourceManager: (() -> Unit)? = null,
+    onOpenExtensions: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
     onOpenStatistics: (() -> Unit)? = null,
     settingsActionState: SettingsActionUiState = SettingsActionUiState(),
@@ -513,6 +514,16 @@ fun SettingsScreen(
                                 .testTag("settings_open_source_manager_button")
                         ) {
                             Text(text = stringResource(R.string.settings_sources_action))
+                        }
+                        if (onOpenExtensions != null) {
+                            OutlinedButton(
+                                onClick = onOpenExtensions,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_open_extensions_button")
+                            ) {
+                                Text(text = "Extension Repositories & Extensions")
+                            }
                         }
                     }
                 }

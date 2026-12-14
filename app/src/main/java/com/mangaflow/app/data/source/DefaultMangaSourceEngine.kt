@@ -199,7 +199,8 @@ class DefaultMangaSourceEngine(
                 for (dbSource in persistedSources) {
                     val sourceId = dbSource.sourceId.trim()
                     if (sourceId.equals(MangaSource.LOCAL_SOURCE_ID, ignoreCase = true) ||
-                        dbSource.kind == SourceKind.LOCAL
+                        dbSource.kind == SourceKind.LOCAL ||
+                        dbSource.connectorType == SourceConnectorType.EXTERNAL_EXTENSION
                     ) {
                         continue
                     }
@@ -551,6 +552,9 @@ class DefaultMangaSourceEngine(
             baseUrl = baseUrl,
             languageCode = languageCode,
             httpTransport = transport
+        )
+        SourceConnectorType.EXTERNAL_EXTENSION -> throw UnsupportedOperationException(
+            "External extensions are managed dynamically by ExtensionManager"
         )
     }
 

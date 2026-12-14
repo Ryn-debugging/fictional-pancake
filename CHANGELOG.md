@@ -2,6 +2,24 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.0] — 2026-12-14
+
+### Added & Changed
+- **Release Version Bump (`app/build.gradle.kts`):** Updated `versionCode` to `140` and `versionName` to `"1.4.0"` (`User-Agent: MangaFlow/1.4.0 (Android)`).
+- **Mihon/Tachiyomi-Compatible Extension Host (`uy.kohesive.injekt.*` & `eu.kanade.tachiyomi.*`):**
+  - Added binary-compatible host shims (`Injekt`, `NetworkHelper` with shared WebView `AndroidCookieJar`, `Requests`, `OkHttpExtensions`, `RateLimitInterceptor`, `JsoupExtensions`, `Source`, `CatalogueSource`, `SourceFactory`, `ConfigurableSource`, `UnmeteredSource`, `SManga`, `SChapter`, `Page`, `MangasPage`, `Filter`, `FilterList`, `UpdateStrategy`, `HttpSource`, and `ParsedHttpSource` including deprecated RxJava 1 `fetch*` methods) with `-Xjvm-default=all-compatibility` and full R8 `-keep` rules.
+  - Added `NOTICE` with Apache-2.0 / MIT attribution for Mihon/Tachiyomi `extensions-lib` and Kohesive `Injekt`.
+- **External Extension Repositories & Trust-Gated Loader (`ExtensionManager`, `ExtensionLoader`, `ExtensionTrustStore`, `ExtensionRepoRepository`, `ExtensionApkInstaller`):**
+  - Neutral by default: zero third-party repository URLs bundled in APK. Users manage their own HTTPS `index.min.json` repositories (`filesDir/extension_repos.json`).
+  - Explicit SHA-256 certificate trust approval (`ExtensionTrustStore`, excluded from cloud backup/transfer) required before `ChildFirstPathClassLoader` loads any APK bytecode; trust automatically revokes if signing key changes on update.
+  - Added `ExtensionConnectorAdapter` with `catch (Throwable)` isolation, IO timeout, automatic disable after 3 consecutive failures, Cloudflare internal-browser guidance, and Coil `RemoteSourceImageFetcher` integration via `source.client.newCall(source.imageRequest(page))`.
+  - Added `ExtensionApkInstaller` with ≤ 32 MiB download cap, `getPackageArchiveInfo` pre-install verification, `PackageInstaller` session API (+ scoped `FileProvider` fallback), and uninstall support.
+- **Extensions UI (`ExtensionsScreen`, `ExtensionsViewModel`, `ExtensionsRoute`):**
+  - Added Installed / Available tabs, Trust Warning Dialog (displaying SHA-256 fingerprint & same-process security warning), Manage Repositories dialog, language filter chips, NSFW visibility toggle (default OFF), global Safe Mode toggle, entry points in `SourceManagerScreen` & `SettingsScreen`, and `supportsLatest` tab support in `SourceCatalogViewModel`.
+
+### Verification
+- `43` test suites, `174/174` unit & Compose UI tests passed (`0` failures), `:app:lintDebug` `0` errors, R8 DEX check verified `24/24` shim classes preserved in `releaseLocal` and `release` APKs.
+
 ## [1.3.0] — 2026-12-02
 
 ### Added & Changed

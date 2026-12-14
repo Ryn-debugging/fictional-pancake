@@ -36,3 +36,30 @@
 # Keep WorkManager workers & Jsoup HTML nodes cleanly under R8
 -keep class com.mangaflow.app.data.sync.** { *; }
 -dontwarn org.jsoup.nodes.Entities
+
+# Keep dynamically loaded Mihon/Tachiyomi extension host APIs and runtime dependencies intact under R8
+-keep class eu.kanade.tachiyomi.** { *; }
+-keep interface eu.kanade.tachiyomi.** { *; }
+-keep class uy.kohesive.injekt.** { *; }
+-keep interface uy.kohesive.injekt.** { *; }
+-keep class rx.** { *; }
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep interface okio.** { *; }
+-keep class org.jsoup.** { *; }
+-keep class androidx.preference.** { *; }
+-keep class kotlin.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class kotlinx.serialization.** { *; }
+
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn rx.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn org.jspecify.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn sun.misc.Unsafe
+-dontwarn java.lang.invoke.StringConcatFactory

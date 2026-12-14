@@ -32,7 +32,8 @@ class RemoteSourceImageFetcher(
     private val options: Options,
     private val imageLoader: ImageLoader,
     private val httpTransport: SourceHttpTransport,
-    private val resolveMatchingConfig: suspend (String) -> SourceConfiguration?
+    private val resolveMatchingConfig: suspend (String) -> SourceConfiguration?,
+    private val resolveExtensionImageCall: (suspend (String) -> Pair<okhttp3.OkHttpClient, okhttp3.Request>?)? = null
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
@@ -52,6 +53,18 @@ class RemoteSourceImageFetcher(
                     dataSource = DataSource.DISK
                 )
             }
+        }
+
+        // If URL belongs to a loaded external extension, execute via source.client.newCall(source.imageRequest(page))
+        // so extension-specific OkHttp interceptors (e.g. descramblers, custom headers, CookieJar) run faithfully.
+        val extensionCall = runCatching { resolveExtensionImageCall?.invoke(urlString) }.getOrNull()
+        if (extensionCall != null) {
+            return fetchViaExtensionOkHttp(
+                client = extensionCall.first,
+                request = extensionCall.second,
+                cacheKey = cacheKey,
+                diskCache = diskCache
+            )
         }
 
         val config = runCatching { resolveMatchingConfig(urlString) }.getOrNull()
@@ -176,10 +189,70 @@ class RemoteSourceImageFetcher(
         return FileFormatValidator.mimeTypeForFilename(segment)
     }
 
+    private suspend fun fetchViaExtensionOkHttp(
+        client: okhttp3.OkHttpClient,
+        request: okhttp3.Request,
+        cacheKey: String,
+        diskCache: coil.disk.DiskCache?
+    ): FetchResult {
+        val response = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            client.newCall(request).execute()
+        }
+        response.use { resp ->
+            if (!resp.isSuccessful) {
+                throw java.io.IOException("Extension image request failed with HTTP ${resp.code}")
+            }
+            val body = resp.body ?: throw java.io.IOException("Extension image response body is empty")
+            val contentType = body.contentType()?.let { "${it.type}/${it.subtype}" } ?: mimeTypeForUri(uri)
+
+            if (options.diskCachePolicy.writeEnabled && diskCache != null) {
+                val editor = runCatching { diskCache.openEditor(cacheKey) }.getOrNull()
+                if (editor != null) {
+                    val sinkResult = runCatching { diskCache.fileSystem.sink(editor.data).buffer() }
+                    if (sinkResult.isFailure) {
+                        runCatching { editor.abort() }
+                    } else {
+                        val bufferedSink = sinkResult.getOrThrow()
+                        try {
+                            bufferedSink.use { sink ->
+                                sink.writeAll(body.source())
+                                sink.flush()
+                            }
+                            editor.commitAndOpenSnapshot()?.let { committed ->
+                                return SourceResult(
+                                    source = ImageSource(
+                                        file = committed.data,
+                                        diskCacheKey = cacheKey,
+                                        closeable = committed
+                                    ),
+                                    mimeType = contentType,
+                                    dataSource = DataSource.NETWORK
+                                )
+                            }
+                        } catch (t: Throwable) {
+                            runCatching { bufferedSink.close() }
+                            runCatching { editor.abort() }
+                            throw t
+                        }
+                    }
+                }
+            }
+
+            val buffer = Buffer()
+            buffer.writeAll(body.source())
+            return SourceResult(
+                source = ImageSource(source = buffer, context = context),
+                mimeType = contentType,
+                dataSource = DataSource.NETWORK
+            )
+        }
+    }
+
     class Factory(
         private val context: Context,
         private val httpTransport: SourceHttpTransport,
-        private val resolveMatchingConfig: suspend (String) -> SourceConfiguration?
+        private val resolveMatchingConfig: suspend (String) -> SourceConfiguration?,
+        private val resolveExtensionImageCall: (suspend (String) -> Pair<okhttp3.OkHttpClient, okhttp3.Request>?)? = null
     ) : Fetcher.Factory<Uri> {
         override fun create(
             data: Uri,
@@ -194,7 +267,8 @@ class RemoteSourceImageFetcher(
                 options = options,
                 imageLoader = imageLoader,
                 httpTransport = httpTransport,
-                resolveMatchingConfig = resolveMatchingConfig
+                resolveMatchingConfig = resolveMatchingConfig,
+                resolveExtensionImageCall = resolveExtensionImageCall
             )
         }
     }

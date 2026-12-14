@@ -115,6 +115,13 @@ object AppViewModelProvider {
 
         initializer {
             val container = mangaFlowApplication().container
+            com.mangaflow.app.presentation.extensions.ExtensionsViewModel(
+                extensionManager = container.extensionManager
+            )
+        }
+
+        initializer {
+            val container = mangaFlowApplication().container
             DownloadsViewModel(
                 downloadManager = container.offlineDownloadManager,
                 mangaRepository = container.mangaRepository,

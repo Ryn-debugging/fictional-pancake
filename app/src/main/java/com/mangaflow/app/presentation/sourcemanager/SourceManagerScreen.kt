@@ -133,7 +133,8 @@ fun SourceManagerScreen(
     onOpenInAppBrowser: ((sourceId: String, url: String, title: String, allowLocalHttp: Boolean) -> Unit)? = null,
     onClearSourceCookies: ((sourceId: String, url: String) -> Unit)? = null,
     onBrowseSource: ((sourceId: String) -> Unit)? = null,
-    onOpenLibrary: (() -> Unit)? = null
+    onOpenLibrary: (() -> Unit)? = null,
+    onOpenExtensions: (() -> Unit)? = null
 ) {
     var showEditorDialog by rememberSaveable { mutableStateOf(false) }
     var editingSourceId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -244,6 +245,14 @@ fun SourceManagerScreen(
                     }
                 },
                 actions = {
+                    if (onOpenExtensions != null) {
+                        TextButton(
+                            onClick = onOpenExtensions,
+                            modifier = Modifier.testTag("source_manager_open_extensions_button")
+                        ) {
+                            Text("Extensions")
+                        }
+                    }
                     IconButton(
                         onClick = onRefreshAll,
                         modifier = Modifier.testTag("source_refresh_all_button")

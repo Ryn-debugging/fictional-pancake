@@ -33,6 +33,7 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
 
     override fun onCreate() {
         super.onCreate()
+        com.mangaflow.app.data.extension.ExtensionHostInjektBootstrap.register(this)
         val startupContainer = if (!::container.isInitialized) {
             DefaultAppContainer(this, backgroundDownloads = true).also { container = it }
         } else {
@@ -59,6 +60,7 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
             // Interrupted downloads (process killed / device rebooted) resume from their last saved page.
             runCatching { startupContainer.offlineDownloadManager.recoverInterruptedDownloads() }
         }
+        runCatching { startupContainer.extensionManager.start() }
         runCatching { DownloadNotifications.ensureChannel(this) }
         runCatching { com.mangaflow.app.data.sync.UpdateNotifications.ensureChannel(this) }
         runCatching {
@@ -99,6 +101,9 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
                             httpTransport = container.sourceHttpTransport,
                             resolveMatchingConfig = { rawUrl ->
                                 resolveSourceConfigForImageUrl(container, rawUrl)
+                            },
+                            resolveExtensionImageCall = { rawUrl ->
+                                container.extensionManager.resolveExtensionImageCall(rawUrl)
                             }
                         )
                     )

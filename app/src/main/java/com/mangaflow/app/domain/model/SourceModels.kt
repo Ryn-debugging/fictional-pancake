@@ -18,7 +18,8 @@ enum class SourceConnectorType(val displayName: String) {
     MANGADEX_API("MangaDex API"),
     OPDS_CATALOG("OPDS 1.2"),
     CUSTOM_JSON("Custom JSON"),
-    HTML_SELECTOR("HTML Selector")
+    HTML_SELECTOR("HTML Selector"),
+    EXTERNAL_EXTENSION("Extension")
 }
 
 /**
