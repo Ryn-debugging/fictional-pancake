@@ -485,6 +485,15 @@ fun MangaFlowNavHost(
             androidx.compose.runtime.LaunchedEffect(route.sourceId, catalogVm) {
                 catalogVm?.initialize(route.sourceId)
             }
+            val browserCompleted by backStackEntry.savedStateHandle
+                .getStateFlow("in_app_browser_completed", false)
+                .collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(browserCompleted, catalogVm) {
+                if (browserCompleted) {
+                    backStackEntry.savedStateHandle["in_app_browser_completed"] = false
+                    catalogVm?.refresh()
+                }
+            }
             val uiState = if (catalogVm != null) {
                 val state by catalogVm.uiState.collectAsStateWithLifecycle()
                 state
@@ -831,7 +840,13 @@ fun MangaFlowNavHost(
                 allowLocalCleartextHttp = route.allowLocalCleartextHttp,
                 onClearCookiesForUrl = { url -> cookieBridge?.clearCookiesForUrl(url) },
                 onFlushCookies = { cookieBridge?.flush() },
-                onNavigateBack = appState::navigateBack
+                onNavigateBack = {
+                    cookieBridge?.flush()
+                    appState.navController.previousBackStackEntry
+                        ?.savedStateHandle
+                        ?.set("in_app_browser_completed", true)
+                    appState.navigateBack()
+                }
             )
         }
     }

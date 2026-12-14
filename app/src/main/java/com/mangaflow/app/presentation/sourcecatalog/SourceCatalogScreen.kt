@@ -306,25 +306,39 @@ fun SourceCatalogScreen(
                     }
 
                     is UiLoadState.Error -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        val browserUrl = uiState.baseUrl
+                        if (uiState.requiresBrowserLogin &&
+                            !browserUrl.isNullOrBlank() &&
+                            onOpenInAppBrowser != null
                         ) {
-                            ErrorStateView(
-                                title = "Unable to Load Catalog",
-                                message = loadState.message,
-                                onRetry = onRefresh
-                            )
-                            val browserUrl = uiState.baseUrl
-                            if (uiState.requiresBrowserLogin &&
-                                !browserUrl.isNullOrBlank() &&
-                                onOpenInAppBrowser != null
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                FilledTonalButton(
+                                Icon(
+                                    imageVector = Icons.Outlined.Language,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = "Verifikasi Diperlukan",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Sumber ini membutuhkan verifikasi manual di browser internal untuk melanjutkan.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(20.dp))
+                                androidx.compose.material3.Button(
                                     onClick = {
                                         onOpenInAppBrowser(
                                             uiState.sourceId,
@@ -335,14 +349,26 @@ fun SourceCatalogScreen(
                                     },
                                     modifier = Modifier.testTag("source_catalog_error_open_browser")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Language,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(text = "Open in Browser to Sign In")
+                                    Text(text = "Selesaikan")
                                 }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                androidx.compose.material3.TextButton(onClick = onRefresh) {
+                                    Text(text = "Coba Lagi")
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                ErrorStateView(
+                                    title = "Unable to Load Catalog",
+                                    message = loadState.message,
+                                    onRetry = onRefresh
+                                )
                             }
                         }
                     }

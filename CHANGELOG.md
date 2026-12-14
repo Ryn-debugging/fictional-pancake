@@ -2,6 +2,11 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.4] — 2026-12-14
+### Improved
+- **Manual Browser Verification Flow (Kotatsu-style)**: Aligned `NetworkHelper` default User-Agent with the device's real Android WebView (`WebSettings.getDefaultUserAgent`) so session cookies acquired after manual user verification in `InAppBrowserScreen` remain valid in OkHttp requests.
+- Replaced the harsh red error box on verification-gated catalogs with a clean verification prompt (`Verifikasi Diperlukan` + `Selesaikan` button) and automatic catalog reload upon returning from `InAppBrowserScreen`.
+
 ## [1.4.3] — 2026-12-14
 ### Fixed
 - **Extension `NetworkHelper` Interceptor Compatibility**: Added named `UncaughtExceptionInterceptor` (registered first) and `UserAgentInterceptor` (registered second) in `eu.kanade.tachiyomi.network.interceptor` and `NetworkHelper.client`, resolving `IllegalStateException: UncaughtExceptionInterceptor must be present in default client` thrown by TachiyomiX 1.6 / Keiyoushi extensions when browsing catalogs.
