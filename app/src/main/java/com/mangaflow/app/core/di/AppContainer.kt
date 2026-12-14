@@ -311,7 +311,7 @@ class DefaultAppContainer(
     private val extensionNetworkHelper: eu.kanade.tachiyomi.network.NetworkHelper by lazy {
         runCatching {
             uy.kohesive.injekt.Injekt.getInstance<eu.kanade.tachiyomi.network.NetworkHelper>(
-                uy.kohesive.injekt.api.fullType<eu.kanade.tachiyomi.network.NetworkHelper>().type
+                eu.kanade.tachiyomi.network.NetworkHelper::class.java
             )
         }.getOrElse {
             eu.kanade.tachiyomi.network.NetworkHelper(applicationContext)

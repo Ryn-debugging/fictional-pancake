@@ -2,6 +2,13 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.1] — 2026-12-14
+
+### Fixed
+- **R8 Startup Crash Fix (`ExtensionHostInjektBootstrap`, `TypeReference`, `proguard-rules.pro`, `MangaFlowApplication`):**
+  - Fixed immediate startup crash on R8-minified builds (`releaseLocal` / `release`) where R8 Full Mode stripped generic `Signature` metadata from anonymous `FullTypeReference<T>` subclasses used in `ExtensionHostInjektBootstrap.register(this)`, causing `IllegalArgumentException("TypeReference must be instantiated with an actual type parameter")` during `Application.onCreate()`.
+  - Added R8-safe `ClassTypeReference<T>` for host dependency registration, added `-keep class * extends uy.kohesive.injekt.api.FullTypeReference { *; }` & `-keep class * implements uy.kohesive.injekt.api.TypeReference { *; }` in `proguard-rules.pro`, and guarded `ExtensionHostInjektBootstrap.register(this)` with `runCatching`.
+
 ## [1.4.0] — 2026-12-14
 
 ### Added & Changed

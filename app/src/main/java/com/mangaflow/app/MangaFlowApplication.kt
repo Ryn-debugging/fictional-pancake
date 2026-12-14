@@ -33,7 +33,7 @@ class MangaFlowApplication : Application(), ImageLoaderFactory, Configuration.Pr
 
     override fun onCreate() {
         super.onCreate()
-        com.mangaflow.app.data.extension.ExtensionHostInjektBootstrap.register(this)
+        runCatching { com.mangaflow.app.data.extension.ExtensionHostInjektBootstrap.register(this) }
         val startupContainer = if (!::container.isInitialized) {
             DefaultAppContainer(this, backgroundDownloads = true).also { container = it }
         } else {

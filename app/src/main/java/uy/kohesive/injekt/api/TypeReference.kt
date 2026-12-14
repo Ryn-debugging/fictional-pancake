@@ -28,6 +28,12 @@ abstract class FullTypeReference<T> protected constructor() : TypeReference<T> {
     }
 }
 
+/**
+ * R8-safe [TypeReference] backed directly by a concrete [Type] (such as `T::class.java`)
+ * without relying on anonymous subclass generic `Signature` metadata.
+ */
+class ClassTypeReference<T>(override val type: Type) : TypeReference<T>
+
 inline fun <reified T : Any> fullType(): FullTypeReference<T> = object : FullTypeReference<T>() {}
 
 inline fun <reified T : Any> typeRef(): FullTypeReference<T> = fullType()

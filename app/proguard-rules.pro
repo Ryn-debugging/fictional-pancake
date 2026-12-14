@@ -42,6 +42,8 @@
 -keep interface eu.kanade.tachiyomi.** { *; }
 -keep class uy.kohesive.injekt.** { *; }
 -keep interface uy.kohesive.injekt.** { *; }
+-keep class * extends uy.kohesive.injekt.api.FullTypeReference { *; }
+-keep class * implements uy.kohesive.injekt.api.TypeReference { *; }
 -keep class rx.** { *; }
 -keep class okhttp3.** { *; }
 -keep interface okhttp3.** { *; }
