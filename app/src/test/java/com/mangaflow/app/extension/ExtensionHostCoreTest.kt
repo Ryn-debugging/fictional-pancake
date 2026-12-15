@@ -708,6 +708,39 @@ class ExtensionHostCoreTest {
         assertEquals("UserAgentInterceptor", interceptors[1]::class.java.simpleName)
     }
 
+    @Test
+    fun `NetworkHelper records ChallengeDiagnostic on 403 cf-mitigated and clears on 200 OK`() {
+        val helper = eu.kanade.tachiyomi.network.NetworkHelper(app)
+        var statusCode = 403
+        val testClient = helper.client.newBuilder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(statusCode)
+                    .message(if (statusCode == 200) "OK" else "Forbidden")
+                    .header("Server", "cloudflare")
+                    .apply {
+                        if (statusCode == 403) header("cf-mitigated", "challenge")
+                    }
+                    .body("".toResponseBody("text/html".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        testClient.newCall(GET("https://challenge.example.invalid/catalog?page=1")).execute().close()
+        val diag = helper.getLastChallengeForHost("challenge.example.invalid")
+        assertNotNull(diag)
+        assertEquals("https://challenge.example.invalid/catalog?page=1", diag!!.url)
+        assertEquals(403, diag.httpCode)
+        assertEquals("cloudflare", diag.serverHeader)
+        assertEquals("challenge", diag.cfMitigatedHeader)
+
+        statusCode = 200
+        testClient.newCall(GET("https://challenge.example.invalid/catalog?page=1")).execute().close()
+        assertNull(helper.getLastChallengeForHost("challenge.example.invalid"))
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

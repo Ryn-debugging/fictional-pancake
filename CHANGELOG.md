@@ -2,6 +2,11 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.5] — 2026-12-15
+### Improved
+- **Exact Challenge URL & Verification Diagnostics**: Added a read-only diagnostic observer in `NetworkHelper` that records the failing URL, HTTP status, `Server` / `cf-mitigated` headers, and cookie presence on 403/503 responses. `SourceCatalogScreen` now displays these diagnostics transparently and opens the exact challenged page (instead of only the homepage) in `InAppBrowserScreen` for manual user verification.
+- **WebView ↔ OkHttp Session Consistency**: Explicitly aligned `InAppBrowserScreen` `WebView` `userAgentString` with `NetworkHelper.resolveDefaultWebViewUserAgent` and flushed `CookieManager` on page finish and exit.
+
 ## [1.4.4] — 2026-12-14
 ### Improved
 - **Manual Browser Verification Flow (Kotatsu-style)**: Aligned `NetworkHelper` default User-Agent with the device's real Android WebView (`WebSettings.getDefaultUserAgent`) so session cookies acquired after manual user verification in `InAppBrowserScreen` remain valid in OkHttp requests.

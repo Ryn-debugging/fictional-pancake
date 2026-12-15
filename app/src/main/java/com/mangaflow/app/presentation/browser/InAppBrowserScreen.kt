@@ -358,6 +358,8 @@ private fun HardenedBrowserAndroidView(
                     setSupportZoom(true)
                     builtInZoomControls = true
                     displayZoomControls = false
+                    userAgentString = eu.kanade.tachiyomi.network.NetworkHelper
+                        .resolveDefaultWebViewUserAgent(viewContext)
                 }
                 runCatching {
                     val cookieManager = CookieManager.getInstance()
@@ -385,6 +387,7 @@ private fun HardenedBrowserAndroidView(
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        runCatching { CookieManager.getInstance().flush() }
                         onPageFinished(
                             url ?: initialUrl,
                             view?.canGoBack() == true,

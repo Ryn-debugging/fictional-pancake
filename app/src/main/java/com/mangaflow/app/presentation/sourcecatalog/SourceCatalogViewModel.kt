@@ -50,6 +50,7 @@ data class SourceCatalogUiState(
     val loadError: String? = null,
     val loadMoreError: String? = null,
     val requiresBrowserLogin: Boolean = false,
+    val browserChallengeUrl: String? = null,
     val openingMangaKey: String? = null,
     val addingMangaKeys: Set<String> = emptySet(),
     val noticeMessage: String? = null
@@ -340,7 +341,8 @@ class SourceCatalogViewModel(
                                 isLoadingMore = false,
                                 loadError = null,
                                 loadMoreError = null,
-                                requiresBrowserLogin = false
+                                requiresBrowserLogin = false,
+                                browserChallengeUrl = null
                             )
                         }
                     }
@@ -349,18 +351,21 @@ class SourceCatalogViewModel(
                         val srcErr = result.sourceErrorOrNull()
                         val needsBrowser = srcErr is SourceError.AccessBlocked ||
                             srcErr is SourceError.Unauthorized
+                        val challengeUrl = (srcErr as? SourceError.AccessBlocked)?.challengeUrl
                         _uiState.update {
                             if (append) {
                                 it.copy(
                                     isLoadingMore = false,
                                     loadMoreError = result.message,
-                                    requiresBrowserLogin = it.requiresBrowserLogin || needsBrowser
+                                    requiresBrowserLogin = it.requiresBrowserLogin || needsBrowser,
+                                    browserChallengeUrl = challengeUrl ?: it.browserChallengeUrl
                                 )
                             } else {
                                 it.copy(
                                     isLoadingInitial = false,
                                     loadError = result.message,
-                                    requiresBrowserLogin = needsBrowser
+                                    requiresBrowserLogin = needsBrowser,
+                                    browserChallengeUrl = challengeUrl ?: it.baseUrl
                                 )
                             }
                         }

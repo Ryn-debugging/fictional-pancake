@@ -291,10 +291,12 @@ class ExtensionConnectorAdapter(
     }
 
     private fun mapThrowableToSourceError(t: Throwable): SourceError {
+        val lastChallenge = resolveRecentChallengeDiagnostic()
         if (t is HttpException) {
             return when (t.code) {
                 403, 503 -> SourceError.AccessBlocked(
-                    "Situs dilindungi verifikasi (HTTP ${t.code} / Cloudflare). Buka di browser internal untuk verifikasi manual lalu coba lagi."
+                    reason = buildChallengeDiagnosticMessage(t.code, lastChallenge),
+                    challengeUrl = lastChallenge?.url
                 )
                 429 -> SourceError.RateLimited(reason = "HTTP 429 dari ekstensi ${metadata.name}")
                 401 -> SourceError.Unauthorized("HTTP 401: Ekstensi memerlukan login di browser internal.")
@@ -305,10 +307,12 @@ class ExtensionConnectorAdapter(
         val msg = t.message.orEmpty()
         if (msg.contains("cloudflare", ignoreCase = true) ||
             msg.contains("cf-chl", ignoreCase = true) ||
-            msg.contains("captcha", ignoreCase = true)
+            msg.contains("captcha", ignoreCase = true) ||
+            lastChallenge?.cfMitigatedHeader != null
         ) {
             return SourceError.AccessBlocked(
-                "Situs dilindungi verifikasi (Cloudflare). Buka di browser internal untuk verifikasi manual lalu coba lagi."
+                reason = buildChallengeDiagnosticMessage(lastChallenge?.httpCode ?: 403, lastChallenge),
+                challengeUrl = lastChallenge?.url
             )
         }
         if (t is IOException) {
@@ -317,6 +321,31 @@ class ExtensionConnectorAdapter(
         return SourceError.Unknown(
             "Kesalahan ekstensi (${t::class.java.simpleName}): ${msg.ifBlank { "terjadi kegagalan internal" }}"
         )
+    }
+
+    private fun resolveRecentChallengeDiagnostic(): eu.kanade.tachiyomi.network.NetworkHelper.ChallengeDiagnostic? {
+        val baseHost = metadata.baseUrl?.let { raw ->
+            runCatching { java.net.URL(raw).host.lowercase() }.getOrNull()
+        } ?: return null
+        val helper = runCatching {
+            uy.kohesive.injekt.Injekt.getInstance<eu.kanade.tachiyomi.network.NetworkHelper>(
+                eu.kanade.tachiyomi.network.NetworkHelper::class.java
+            )
+        }.getOrNull() ?: return null
+        return helper.getLastChallengeForHost(baseHost)
+    }
+
+    private fun buildChallengeDiagnosticMessage(
+        httpCode: Int,
+        diag: eu.kanade.tachiyomi.network.NetworkHelper.ChallengeDiagnostic?
+    ): String {
+        val parts = mutableListOf("HTTP $httpCode")
+        diag?.serverHeader?.takeIf { it.isNotBlank() }?.let { parts += "Server: $it" }
+        diag?.cfMitigatedHeader?.takeIf { it.isNotBlank() }?.let { parts += "cf-mitigated: $it" }
+        if (diag != null) {
+            parts += if (diag.hadRequestCookies) "Cookie: terpasang" else "Cookie: belum ada"
+        }
+        return "${parts.joinToString(" • ")} — verifikasi di browser internal"
     }
 
     private fun mapStatusLabel(status: Int): String? = when (status) {

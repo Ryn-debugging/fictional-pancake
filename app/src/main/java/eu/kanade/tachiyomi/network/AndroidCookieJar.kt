@@ -100,4 +100,11 @@ class AndroidCookieJar(
         }
         fallbackCookies.clear()
     }
+
+    fun flush() {
+        val manager = cookieManagerProvider()
+        if (manager != null) {
+            runCatching { manager.flush() }
+        }
+    }
 }

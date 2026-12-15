@@ -306,7 +306,7 @@ fun SourceCatalogScreen(
                     }
 
                     is UiLoadState.Error -> {
-                        val browserUrl = uiState.baseUrl
+                        val browserUrl = uiState.browserChallengeUrl?.takeIf { it.isNotBlank() } ?: uiState.baseUrl
                         if (uiState.requiresBrowserLogin &&
                             !browserUrl.isNullOrBlank() &&
                             onOpenInAppBrowser != null
@@ -337,6 +337,15 @@ fun SourceCatalogScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
+                                if (loadState.message.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = loadState.message,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(20.dp))
                                 androidx.compose.material3.Button(
                                     onClick = {

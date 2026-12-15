@@ -25,6 +25,31 @@ open class NetworkHelper(
 
     open val cookieJar: AndroidCookieJar = AndroidCookieJar()
 
+    private val lastChallengeByHost = java.util.concurrent.ConcurrentHashMap<String, ChallengeDiagnostic>()
+
+    private val diagnosticObserverInterceptor = okhttp3.Interceptor { chain ->
+        val request = chain.request()
+        val host = request.url.host.lowercase()
+        val hadCookies = !request.header("Cookie").isNullOrBlank() ||
+            cookieJar.get(request.url).isNotEmpty()
+        val response = chain.proceed(request)
+        val cfMitigated = response.header("cf-mitigated")
+        val serverHeader = response.header("Server")
+        if (response.isSuccessful) {
+            lastChallengeByHost.remove(host)
+        } else if (response.code == 403 || response.code == 503 || !cfMitigated.isNullOrBlank()) {
+            lastChallengeByHost[host] = ChallengeDiagnostic(
+                url = response.request.url.toString(),
+                httpCode = response.code,
+                serverHeader = serverHeader,
+                cfMitigatedHeader = cfMitigated,
+                hadRequestCookies = hadCookies,
+                timestampMillis = System.currentTimeMillis()
+            )
+        }
+        response
+    }
+
     open val client: OkHttpClient by lazy {
         val cacheDir = File(context.cacheDir, "network_cache")
         val cacheSize = 5L * 1024L * 1024L // 5 MiB
@@ -36,8 +61,25 @@ open class NetworkHelper(
             .cache(Cache(cacheDir, cacheSize))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            .addInterceptor(diagnosticObserverInterceptor)
             .addInterceptor(BrotliInterceptor)
             .build()
+    }
+
+    /**
+     * Returns the most recent verification challenge diagnostic observed for [host] within the
+     * last 60 seconds, used to open the exact failing URL in `InAppBrowserScreen` for manual user
+     * verification and surface transparent HTTP diagnostics.
+     */
+    fun getLastChallengeForHost(host: String): ChallengeDiagnostic? {
+        val key = host.trim().lowercase()
+        if (key.isEmpty()) return null
+        val entry = lastChallengeByHost[key] ?: return null
+        if (System.currentTimeMillis() - entry.timestampMillis > CHALLENGE_TTL_MILLIS) {
+            lastChallengeByHost.remove(key)
+            return null
+        }
+        return entry
     }
 
     /**
@@ -52,7 +94,18 @@ open class NetworkHelper(
 
     open fun defaultUserAgentProvider(): String = userAgentProvider()
 
+    data class ChallengeDiagnostic(
+        val url: String,
+        val httpCode: Int,
+        val serverHeader: String?,
+        val cfMitigatedHeader: String?,
+        val hadRequestCookies: Boolean,
+        val timestampMillis: Long
+    )
+
     companion object {
+        private const val CHALLENGE_TTL_MILLIS: Long = 60_000L
+
         fun resolveDefaultWebViewUserAgent(context: Context): String {
             return runCatching {
                 WebSettings.getDefaultUserAgent(context)

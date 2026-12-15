@@ -176,7 +176,10 @@ sealed class SourceError {
             reason.ifBlank { "Unauthorized access to source endpoint" }
     }
 
-    data class AccessBlocked(val reason: String) : SourceError() {
+    data class AccessBlocked(
+        val reason: String,
+        val challengeUrl: String? = null
+    ) : SourceError() {
         override val defaultMessage: String =
             reason.ifBlank { "Access blocked by site anti-bot or verification gate" }
     }
