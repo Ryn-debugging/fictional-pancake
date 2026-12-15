@@ -339,13 +339,14 @@ class ExtensionConnectorAdapter(
         httpCode: Int,
         diag: eu.kanade.tachiyomi.network.NetworkHelper.ChallengeDiagnostic?
     ): String {
-        val parts = mutableListOf("HTTP $httpCode")
-        diag?.serverHeader?.takeIf { it.isNotBlank() }?.let { parts += "Server: $it" }
-        diag?.cfMitigatedHeader?.takeIf { it.isNotBlank() }?.let { parts += "cf-mitigated: $it" }
+        val metaParts = mutableListOf("HTTP $httpCode")
+        diag?.serverHeader?.takeIf { it.isNotBlank() }?.let { metaParts += "Server: $it" }
+        diag?.cfMitigatedHeader?.takeIf { it.isNotBlank() }?.let { metaParts += "cf-mitigated: $it" }
         if (diag != null) {
-            parts += if (diag.hadRequestCookies) "Cookie: terpasang" else "Cookie: belum ada"
+            metaParts += if (diag.hadRequestCookies) "Cookie: terpasang" else "Cookie: belum ada"
         }
-        return "${parts.joinToString(" • ")} — verifikasi di browser internal"
+        val urlLine = diag?.url?.takeIf { it.isNotBlank() }?.let { "\nURL: $it" }.orEmpty()
+        return "${metaParts.joinToString(" • ")}$urlLine\nBuka di browser internal untuk verifikasi manual lalu coba lagi."
     }
 
     private fun mapStatusLabel(status: Int): String? = when (status) {

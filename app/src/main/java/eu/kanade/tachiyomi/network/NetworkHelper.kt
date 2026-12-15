@@ -27,18 +27,27 @@ open class NetworkHelper(
 
     private val lastChallengeByHost = java.util.concurrent.ConcurrentHashMap<String, ChallengeDiagnostic>()
 
+    @Volatile
+    private var lastAnyChallenge: ChallengeDiagnostic? = null
+
     private val diagnosticObserverInterceptor = okhttp3.Interceptor { chain ->
         val request = chain.request()
-        val host = request.url.host.lowercase()
+        val initialHost = request.url.host.lowercase()
         val hadCookies = !request.header("Cookie").isNullOrBlank() ||
             cookieJar.get(request.url).isNotEmpty()
         val response = chain.proceed(request)
+        val finalHost = response.request.url.host.lowercase()
         val cfMitigated = response.header("cf-mitigated")
         val serverHeader = response.header("Server")
         if (response.isSuccessful) {
-            lastChallengeByHost.remove(host)
+            lastChallengeByHost.remove(initialHost)
+            lastChallengeByHost.remove(finalHost)
+            val recent = lastAnyChallenge
+            if (recent != null && (recent.url.contains(initialHost, ignoreCase = true) || recent.url.contains(finalHost, ignoreCase = true))) {
+                lastAnyChallenge = null
+            }
         } else if (response.code == 403 || response.code == 503 || !cfMitigated.isNullOrBlank()) {
-            lastChallengeByHost[host] = ChallengeDiagnostic(
+            val diag = ChallengeDiagnostic(
                 url = response.request.url.toString(),
                 httpCode = response.code,
                 serverHeader = serverHeader,
@@ -46,6 +55,9 @@ open class NetworkHelper(
                 hadRequestCookies = hadCookies,
                 timestampMillis = System.currentTimeMillis()
             )
+            lastChallengeByHost[initialHost] = diag
+            lastChallengeByHost[finalHost] = diag
+            lastAnyChallenge = diag
         }
         response
     }
@@ -68,18 +80,25 @@ open class NetworkHelper(
 
     /**
      * Returns the most recent verification challenge diagnostic observed for [host] within the
-     * last 60 seconds, used to open the exact failing URL in `InAppBrowserScreen` for manual user
-     * verification and surface transparent HTTP diagnostics.
+     * last 60 seconds (or a very recent 10-second cross-domain redirect fallback).
      */
     fun getLastChallengeForHost(host: String): ChallengeDiagnostic? {
+        val now = System.currentTimeMillis()
         val key = host.trim().lowercase()
-        if (key.isEmpty()) return null
-        val entry = lastChallengeByHost[key] ?: return null
-        if (System.currentTimeMillis() - entry.timestampMillis > CHALLENGE_TTL_MILLIS) {
-            lastChallengeByHost.remove(key)
-            return null
+        if (key.isNotEmpty()) {
+            val entry = lastChallengeByHost[key]
+            if (entry != null) {
+                if (now - entry.timestampMillis <= CHALLENGE_TTL_MILLIS) {
+                    return entry
+                }
+                lastChallengeByHost.remove(key)
+            }
         }
-        return entry
+        val recent = lastAnyChallenge
+        if (recent != null && now - recent.timestampMillis <= 10_000L) {
+            return recent
+        }
+        return null
     }
 
     /**

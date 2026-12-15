@@ -2,6 +2,10 @@
 
 All notable changes to **MangaFlow** are documented in this file.
 
+## [1.4.6] — 2026-12-15
+### Improved
+- **Detailed Red Error Card & Cross-Domain Challenge Diagnostics**: Restored the red `Unable to Load Catalog` error card in `SourceCatalogScreen` with full failure diagnostics (HTTP status code, `Server` / `cf-mitigated` headers, cookie status, and the exact failing URL) plus the `Open in Browser` button below it. Improved `NetworkHelper` diagnostic capture to also track redirected hosts.
+
 ## [1.4.5] — 2026-12-15
 ### Improved
 - **Exact Challenge URL & Verification Diagnostics**: Added a read-only diagnostic observer in `NetworkHelper` that records the failing URL, HTTP status, `Server` / `cf-mitigated` headers, and cookie presence on 403/503 responses. `SourceCatalogScreen` now displays these diagnostics transparently and opens the exact challenged page (instead of only the homepage) in `InAppBrowserScreen` for manual user verification.
