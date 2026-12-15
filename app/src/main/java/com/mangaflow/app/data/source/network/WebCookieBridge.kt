@@ -2,12 +2,16 @@ package com.mangaflow.app.data.source.network
 
 import android.net.Uri
 import android.webkit.CookieManager
+import eu.kanade.tachiyomi.network.AndroidCookieJar
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import okhttp3.Cookie
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * Abstraction bridging visible interactive In-App Browser session cookies with the app's HTTP transport.
+ * Abstraction bridging visible interactive In-App Browser session cookies with the app's HTTP transport
+ * and extension [AndroidCookieJar].
  *
  * Cookies are strictly scoped by origin and must never be leaked into logs, error messages, or backups.
  */
@@ -18,19 +22,30 @@ interface WebCookieBridge {
     fun clearCookiesForUrl(url: String)
     fun clearAllCookies()
     fun flush()
+    fun syncFromWebView(url: String) = flush()
 }
 
 /**
- * Android [CookieManager] implementation backed by WebView's encrypted profile cookie store.
+ * Android [CookieManager] implementation backed by WebView's encrypted profile cookie store and
+ * synchronized with the shared [AndroidCookieJar] so WebView, built-in transports, and Mihon/Keiyoushi
+ * extensions share one consistent cookie session.
  */
 class AndroidWebCookieBridge(
     private val cookieManagerProvider: () -> CookieManager? = {
         runCatching { CookieManager.getInstance() }.getOrNull()
-    }
+    },
+    private val cookieJarProvider: () -> AndroidCookieJar? = { null }
 ) : WebCookieBridge {
 
     override fun getCookieHeaderForUrl(url: String): String? {
         val originUrl = sanitizeHttpUrl(url) ?: return null
+        val jar = cookieJarProvider()
+        val httpUrl = originUrl.toHttpUrlOrNull()
+        if (jar != null && httpUrl != null) {
+            val cookies = runCatching { jar.get(httpUrl) }.getOrNull().orEmpty()
+            return cookies.takeIf { it.isNotEmpty() }
+                ?.joinToString(separator = "; ") { "${it.name}=${it.value}" }
+        }
         val manager = cookieManagerProvider() ?: return null
         return runCatching {
             manager.getCookie(originUrl)?.trim()?.takeIf { it.isNotEmpty() }
@@ -41,6 +56,17 @@ class AndroidWebCookieBridge(
         val originUrl = sanitizeHttpUrl(url) ?: return
         val sanitizedHeader = setCookieHeader.trim()
         if (sanitizedHeader.isEmpty() || sanitizedHeader.contains('\r') || sanitizedHeader.contains('\n')) return
+
+        val jar = cookieJarProvider()
+        val httpUrl = originUrl.toHttpUrlOrNull()
+        if (jar != null && httpUrl != null) {
+            val parsed = Cookie.parse(httpUrl, sanitizedHeader)
+            if (parsed != null) {
+                jar.saveFromResponse(httpUrl, listOf(parsed))
+                return
+            }
+        }
+
         val manager = cookieManagerProvider() ?: return
         runCatching {
             manager.setAcceptCookie(true)
@@ -53,6 +79,12 @@ class AndroidWebCookieBridge(
 
     override fun clearCookiesForUrl(url: String) {
         val originUrl = sanitizeHttpUrl(url) ?: return
+        val jar = cookieJarProvider()
+        val httpUrl = originUrl.toHttpUrlOrNull()
+        if (jar != null && httpUrl != null) {
+            runCatching { jar.remove(httpUrl) }
+        }
+
         val manager = cookieManagerProvider() ?: return
         val host = runCatching { Uri.parse(originUrl).host }.getOrNull()?.takeIf { it.isNotBlank() }
         runCatching {
@@ -79,6 +111,10 @@ class AndroidWebCookieBridge(
     }
 
     override fun clearAllCookies() {
+        val jar = cookieJarProvider()
+        if (jar != null) {
+            runCatching { jar.removeAll() }
+        }
         val manager = cookieManagerProvider() ?: return
         runCatching {
             manager.removeAllCookies(null)
@@ -87,8 +123,20 @@ class AndroidWebCookieBridge(
     }
 
     override fun flush() {
+        val jar = cookieJarProvider()
+        if (jar != null) {
+            runCatching { jar.flush() }
+        }
         val manager = cookieManagerProvider() ?: return
         runCatching { manager.flush() }
+    }
+
+    override fun syncFromWebView(url: String) {
+        flush()
+        val originUrl = sanitizeHttpUrl(url) ?: return
+        val jar = cookieJarProvider() ?: return
+        val httpUrl = originUrl.toHttpUrlOrNull() ?: return
+        runCatching { jar.syncFromWebView(httpUrl) }
     }
 
     private fun sanitizeHttpUrl(rawUrl: String): String? {

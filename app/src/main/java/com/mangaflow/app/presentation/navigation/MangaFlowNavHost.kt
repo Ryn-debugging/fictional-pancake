@@ -840,8 +840,9 @@ fun MangaFlowNavHost(
                 allowLocalCleartextHttp = route.allowLocalCleartextHttp,
                 onClearCookiesForUrl = { url -> cookieBridge?.clearCookiesForUrl(url) },
                 onFlushCookies = { cookieBridge?.flush() },
+                onSyncCookiesForUrl = { url -> cookieBridge?.syncFromWebView(url) },
                 onNavigateBack = {
-                    cookieBridge?.flush()
+                    cookieBridge?.syncFromWebView(route.initialUrl)
                     appState.navController.previousBackStackEntry
                         ?.savedStateHandle
                         ?.set("in_app_browser_completed", true)

@@ -20,8 +20,12 @@ import okhttp3.brotli.BrotliInterceptor
  */
 open class NetworkHelper(
     context: Context,
-    private val userAgentProvider: () -> String = { resolveDefaultWebViewUserAgent(context) }
+    private val userAgentProvider: () -> String = {
+        resolveDefaultWebViewUserAgent(context.applicationContext ?: context)
+    }
 ) {
+
+    private val appContext: Context = context.applicationContext ?: context
 
     open val cookieJar: AndroidCookieJar = AndroidCookieJar()
 
@@ -63,7 +67,7 @@ open class NetworkHelper(
     }
 
     open val client: OkHttpClient by lazy {
-        val cacheDir = File(context.cacheDir, "network_cache")
+        val cacheDir = File(appContext.cacheDir, "network_cache")
         val cacheSize = 5L * 1024L * 1024L // 5 MiB
         OkHttpClient.Builder()
             .cookieJar(cookieJar)

@@ -223,7 +223,9 @@ class DefaultAppContainer(
     }
 
     override val webCookieBridge: com.mangaflow.app.data.source.network.WebCookieBridge by lazy {
-        com.mangaflow.app.data.source.network.AndroidWebCookieBridge()
+        com.mangaflow.app.data.source.network.AndroidWebCookieBridge(
+            cookieJarProvider = { extensionNetworkHelper.cookieJar }
+        )
     }
 
     override val sourceHttpTransport: SourceHttpTransport by lazy {

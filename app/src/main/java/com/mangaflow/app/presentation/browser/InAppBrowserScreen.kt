@@ -94,7 +94,8 @@ fun InAppBrowserScreen(
     modifier: Modifier = Modifier,
     allowLocalCleartextHttp: Boolean = false,
     onClearCookiesForUrl: (String) -> Unit = {},
-    onFlushCookies: () -> Unit = {}
+    onFlushCookies: () -> Unit = {},
+    onSyncCookiesForUrl: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,6 +126,7 @@ fun InAppBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            onSyncCookiesForUrl(currentUrl)
             onFlushCookies()
             webViewHolder.value?.let { wv ->
                 wv.stopLoading()
@@ -181,6 +183,7 @@ fun InAppBrowserScreen(
                     navigationIcon = {
                         IconButton(
                             onClick = {
+                                onSyncCookiesForUrl(currentUrl)
                                 onFlushCookies()
                                 onNavigateBack()
                             },
@@ -195,6 +198,7 @@ fun InAppBrowserScreen(
                     actions = {
                         FilledTonalButton(
                             onClick = {
+                                onSyncCookiesForUrl(currentUrl)
                                 onFlushCookies()
                                 onNavigateBack()
                             },
@@ -319,6 +323,7 @@ fun InAppBrowserScreen(
                         canGoBack = back
                         canGoForward = forward
                         isLoading = false
+                        onSyncCookiesForUrl(url)
                         onFlushCookies()
                     },
                     onBlockedNavigation = { blocked ->

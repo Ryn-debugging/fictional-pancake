@@ -504,4 +504,162 @@ class ExtensionShimBinaryCompatTest {
         val filters = FilterList(Filter.Header("H"), Filter.Separator(), tri)
         assertEquals(3, filters.size)
     }
+
+    @Test
+    fun `AndroidCookieJar enforces domain, path, Secure flag, expiry, and removal semantics`() {
+        var fakeNow = 1_000_000L
+        val jar = AndroidCookieJar(cookieManagerProvider = { null }).apply {
+            nowProvider = { fakeNow }
+        }
+
+        val httpsMangaUrl = "https://sub.example.org/manga/ch1".toHttpUrl()
+        val httpMangaUrl = "http://sub.example.org/manga/ch1".toHttpUrl()
+        val otherPathUrl = "https://sub.example.org/other/page".toHttpUrl()
+        val prefixCollisionUrl = "https://sub.example.org/mangas/ch1".toHttpUrl()
+        val rootDomainUrl = "https://example.org/manga/ch1".toHttpUrl()
+        val otherDomainUrl = "https://notexample.org/manga/ch1".toHttpUrl()
+
+        val subdomainCookie = Cookie.Builder()
+            .name("sub_tok")
+            .value("v1")
+            .domain("example.org")
+            .path("/manga")
+            .expiresAt(fakeNow + 60_000L)
+            .build()
+        val hostOnlySecureCookie = Cookie.Builder()
+            .name("sec_tok")
+            .value("s1")
+            .hostOnlyDomain("sub.example.org")
+            .path("/")
+            .secure()
+            .expiresAt(fakeNow + 10_000L)
+            .build()
+
+        jar.saveFromResponse(httpsMangaUrl, listOf(subdomainCookie, hostOnlySecureCookie))
+
+        // 1. HTTPS on matching subdomain & path receives both cookies
+        val httpsMatches = jar.loadForRequest(httpsMangaUrl).associate { it.name to it.value }
+        assertEquals(mapOf("sub_tok" to "v1", "sec_tok" to "s1"), httpsMatches)
+
+        // 2. HTTP omits Secure cookie but still sends non-secure cookie
+        val httpMatches = jar.loadForRequest(httpMangaUrl).associate { it.name to it.value }
+        assertEquals(mapOf("sub_tok" to "v1"), httpMatches)
+
+        // 3. Path isolation: /other and /mangas do NOT receive /manga cookie
+        assertEquals(mapOf("sec_tok" to "s1"), jar.loadForRequest(otherPathUrl).associate { it.name to it.value })
+        assertEquals(mapOf("sec_tok" to "s1"), jar.loadForRequest(prefixCollisionUrl).associate { it.name to it.value })
+
+        // 4. Domain isolation: root domain gets domain cookie only (not hostOnly sub.example.org);
+        //    unrelated domain notexample.org gets nothing
+        assertEquals(mapOf("sub_tok" to "v1"), jar.loadForRequest(rootDomainUrl).associate { it.name to it.value })
+        assertTrue(jar.loadForRequest(otherDomainUrl).isEmpty())
+
+        // 5. Expiry: advance clock past hostOnlySecureCookie (10s) but before subdomainCookie (60s)
+        fakeNow += 15_000L
+        assertEquals(mapOf("sub_tok" to "v1"), jar.loadForRequest(httpsMangaUrl).associate { it.name to it.value })
+
+        // 6. Server-sent expired cookie (Max-Age=0 / expiresAt <= now) removes matching cookie immediately
+        val deleteCookie = Cookie.Builder()
+            .name("sub_tok")
+            .value("")
+            .domain("example.org")
+            .path("/manga")
+            .expiresAt(fakeNow - 1L)
+            .build()
+        jar.saveFromResponse(httpsMangaUrl, listOf(deleteCookie))
+        assertTrue(jar.loadForRequest(httpsMangaUrl).isEmpty())
+
+        // 7. remove() and removeAll() clear stored cookies cleanly
+        val fresh1 = Cookie.Builder().name("a").value("1").domain("example.org").path("/").expiresAt(fakeNow + 60_000L).build()
+        val fresh2 = Cookie.Builder().name("b").value("2").domain("example.org").path("/").expiresAt(fakeNow + 60_000L).build()
+        jar.saveFromResponse(httpsMangaUrl, listOf(fresh1, fresh2))
+        assertEquals(1, jar.remove(httpsMangaUrl, listOf("a")))
+        assertEquals(mapOf("b" to "2"), jar.loadForRequest(httpsMangaUrl).associate { it.name to it.value })
+        jar.removeAll()
+        assertTrue(jar.loadForRequest(httpsMangaUrl).isEmpty())
+    }
+
+    @Test
+    fun `AndroidCookieJar in-memory overlay bridges async CookieManager lag and accepts newer WebView cookies`() {
+        var fakeNow = 2_000_000L
+        val cookieManager = android.webkit.CookieManager.getInstance()
+        cookieManager.removeAllCookies(null)
+
+        val jar = AndroidCookieJar(cookieManagerProvider = { cookieManager }).apply {
+            nowProvider = { fakeNow }
+        }
+        val url = "https://overlay.example.org/catalog".toHttpUrl()
+
+        // Seed a cookie as if WebView set it directly
+        cookieManager.setCookie(url.toString(), "wv_session=initial_wv; Path=/")
+
+        // Save an OkHttp cookie — overlay makes it immediately visible alongside WebView cookie
+        val okCookie = Cookie.Builder()
+            .name("api_token")
+            .value("tok_1")
+            .domain("overlay.example.org")
+            .path("/")
+            .expiresAt(fakeNow + 60_000L)
+            .build()
+        jar.saveFromResponse(url, listOf(okCookie))
+
+        val merged = jar.get(url).associate { it.name to it.value }
+        assertEquals("initial_wv", merged["wv_session"])
+        assertEquals("tok_1", merged["api_token"])
+
+        // Removing wv_session suppresses the old value immediately even if CookieManager lags
+        assertEquals(1, jar.remove(url, listOf("wv_session")))
+        val afterRemove = jar.get(url).associate { it.name to it.value }
+        assertFalse("wv_session" in afterRemove)
+        assertEquals("tok_1", afterRemove["api_token"])
+
+        // If WebView later writes a NEW value for wv_session, stale tombstone clears automatically
+        cookieManager.setCookie(url.toString(), "wv_session=fresh_from_webview; Path=/")
+        val afterWebViewRefresh = jar.get(url).associate { it.name to it.value }
+        assertEquals("fresh_from_webview", afterWebViewRefresh["wv_session"])
+        assertEquals("tok_1", afterWebViewRefresh["api_token"])
+
+        jar.removeAll()
+    }
+
+    @Test
+    fun `Phase 3 AndroidWebCookieBridge and AndroidCookieJar stay bidirectionally synchronized with WebView`() {
+        val cookieManager = android.webkit.CookieManager.getInstance()
+        cookieManager.removeAllCookies(null)
+
+        val jar = AndroidCookieJar(cookieManagerProvider = { cookieManager })
+        val bridge = com.mangaflow.app.data.source.network.AndroidWebCookieBridge(
+            cookieManagerProvider = { cookieManager },
+            cookieJarProvider = { jar }
+        )
+        val urlStr = "https://sync.example.org/catalog"
+        val url = urlStr.toHttpUrl()
+
+        // 1. OkHttp response cookie -> immediately visible in AndroidCookieJar, WebCookieBridge, and WebView CookieManager
+        val okCookie = Cookie.Builder()
+            .name("session")
+            .value("okhttp_v1")
+            .domain("sync.example.org")
+            .path("/")
+            .expiresAt(System.currentTimeMillis() + 60_000L)
+            .build()
+        jar.saveFromResponse(url, listOf(okCookie))
+
+        assertTrue(cookieManager.getCookie(urlStr).orEmpty().contains("session=okhttp_v1"))
+        assertTrue(bridge.getCookieHeaderForUrl(urlStr).orEmpty().contains("session=okhttp_v1"))
+
+        // 2. Internal browser (WebView) updates the cookie -> syncFromWebView supersedes stale OkHttp overlay
+        cookieManager.setCookie(urlStr, "session=webview_v2; Path=/")
+        bridge.syncFromWebView(urlStr)
+
+        assertEquals("webview_v2", jar.loadForRequest(url).first { it.name == "session" }.value)
+        assertTrue(bridge.getCookieHeaderForUrl(urlStr).orEmpty().contains("session=webview_v2"))
+
+        // 3. Clearing cookies via InAppBrowser / SourceManager removes from BOTH WebView and AndroidCookieJar overlay
+        bridge.clearCookiesForUrl(urlStr)
+        assertTrue(jar.loadForRequest(url).isEmpty())
+        assertFalse(bridge.hasCookiesForUrl(urlStr))
+
+        bridge.clearAllCookies()
+    }
 }
