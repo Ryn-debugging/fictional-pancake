@@ -3,19 +3,19 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20API%2026--35-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20Material%203-4285F4)
-[![Release](https://img.shields.io/badge/Release-v1.4.4-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.4)
-![Tests](https://img.shields.io/badge/Tests-179%20Passed%20%7C%200%20Lint%20Errors-brightgreen)
+[![Release](https://img.shields.io/badge/Release-v1.4.5-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.5)
+![Tests](https://img.shields.io/badge/Tests-180%20Passed%20%7C%200%20Lint%20Errors-brightgreen)
 
 **MangaFlow** adalah aplikasi pembaca manga dan komik Android yang ringan, mengutamakan mode **offline-first**, dan mendukung berbagai sumber baca. Kamu bisa membaca arsip komik lokal (`.cbz`/`.zip`/`.pdf`/folder gambar), menelusuri katalog sumber bawaan (**MangaDex**), server LAN pribadi (Komga, Kavita, LANraragi), serta memasang **ekstensi eksternal kompatibel Mihon / Tachiyomi (`extensions-lib` 1.3–1.5 & `tachiyomix` 1.6)** dari repositori pilihanmu sendiri.
 
 ---
 
-## Download APK (v1.4.4)
+## Download APK (v1.4.5)
 
-Unduh APK melalui halaman **[GitHub Releases v1.4.4](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.4)**:
+Unduh APK melalui halaman **[GitHub Releases v1.4.5](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.5)**:
 
-- **Build Sideload Lokal (`MangaFlow-v1.4.4-releaseLocal.apk`):** `4,964,230` bytes (`4.73 MiB`, R8 shrunk + debug-signed — **langsung bisa dipasang di HP Android 8.0+**) • SHA-256 `7e986f61952d642dcf8c0384c23cfa1fe76781bfed1a1810204edc161cfd0570`
-- **Build Rilis R8 Unsigned (`MangaFlow-v1.4.4-release-unsigned.apk`):** `4,951,929` bytes (`4.72 MiB`, optimasi R8 minification & resource shrinking — siap ditandatangani release keystore pribadi) • SHA-256 `bfabed57a447be1e5bffa269efb3fe706aacf3912945038e3929d71ae3385203`
+- **Build Sideload Lokal (`MangaFlow-v1.4.5-releaseLocal.apk`):** `4,964,226` bytes (`4.73 MiB`, R8 shrunk + debug-signed — **langsung bisa dipasang di HP Android 8.0+**) • SHA-256 `2c9e4802c23530a9c34f9b047692b9b611d82839dfb467d57c1b8e973ce94e4a`
+- **Build Rilis R8 Unsigned (`MangaFlow-v1.4.5-release-unsigned.apk`):** `4,951,929` bytes (`4.72 MiB`, optimasi R8 minification & resource shrinking — siap ditandatangani release keystore pribadi) • SHA-256 `9830419d7156c9e293515089499cbb1bffce90b9917e007d213904af08b07c58`
 
 > **Catatan Penting Keamanan Rilis:** Varian `releaseLocal` ditandatangani dengan **debug keystore** dan ditujukan untuk pengujian atau *sideloading* lokal—bukan untuk distribusi toko aplikasi publik.
 
