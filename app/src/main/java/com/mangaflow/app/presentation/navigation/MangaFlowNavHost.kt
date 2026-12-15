@@ -485,13 +485,17 @@ fun MangaFlowNavHost(
             androidx.compose.runtime.LaunchedEffect(route.sourceId, catalogVm) {
                 catalogVm?.initialize(route.sourceId)
             }
-            val browserCompleted by backStackEntry.savedStateHandle
-                .getStateFlow("in_app_browser_completed", false)
+            val browserCompletionToken by backStackEntry.savedStateHandle
+                .getStateFlow("in_app_browser_completion_token", 0L)
                 .collectAsStateWithLifecycle()
-            androidx.compose.runtime.LaunchedEffect(browserCompleted, catalogVm) {
-                if (browserCompleted) {
-                    backStackEntry.savedStateHandle["in_app_browser_completed"] = false
-                    catalogVm?.refresh()
+            var lastHandledToken by androidx.compose.runtime.saveable.rememberSaveable {
+                androidx.compose.runtime.mutableLongStateOf(0L)
+            }
+            androidx.compose.runtime.LaunchedEffect(browserCompletionToken, catalogVm) {
+                if (browserCompletionToken != 0L && browserCompletionToken != lastHandledToken && catalogVm != null) {
+                    lastHandledToken = browserCompletionToken
+                    backStackEntry.savedStateHandle["in_app_browser_completion_token"] = 0L
+                    catalogVm.refresh()
                 }
             }
             val uiState = if (catalogVm != null) {
@@ -842,10 +846,19 @@ fun MangaFlowNavHost(
                 onFlushCookies = { cookieBridge?.flush() },
                 onSyncCookiesForUrl = { url -> cookieBridge?.syncFromWebView(url) },
                 onNavigateBack = {
-                    cookieBridge?.syncFromWebView(route.initialUrl)
-                    appState.navController.previousBackStackEntry
-                        ?.savedStateHandle
-                        ?.set("in_app_browser_completed", true)
+                    val synced = if (cookieBridge != null) {
+                        runCatching {
+                            cookieBridge.syncFromWebView(route.initialUrl)
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                    if (synced) {
+                        appState.navController.previousBackStackEntry
+                            ?.savedStateHandle
+                            ?.set("in_app_browser_completion_token", System.nanoTime())
+                    }
                     appState.navigateBack()
                 }
             )

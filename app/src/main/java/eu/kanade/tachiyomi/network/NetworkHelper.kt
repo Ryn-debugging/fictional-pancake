@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.network
 import android.content.Context
 import android.webkit.WebSettings
 import com.mangaflow.app.BuildConfig
+import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import java.io.File
@@ -50,14 +51,15 @@ open class NetworkHelper(
             if (recent != null && (recent.url.contains(initialHost, ignoreCase = true) || recent.url.contains(finalHost, ignoreCase = true))) {
                 lastAnyChallenge = null
             }
-        } else if (response.code == 403 || response.code == 503 || !cfMitigated.isNullOrBlank()) {
+        } else if (response.code == 403 || response.code == 503 || CloudflareChallengeInterceptor.isCloudflareChallenge(response)) {
             val diag = ChallengeDiagnostic(
                 url = response.request.url.toString(),
                 httpCode = response.code,
                 serverHeader = serverHeader,
                 cfMitigatedHeader = cfMitigated,
                 hadRequestCookies = hadCookies,
-                timestampMillis = System.currentTimeMillis()
+                timestampMillis = System.currentTimeMillis(),
+                isConfirmedCloudflareChallenge = CloudflareChallengeInterceptor.isCloudflareChallenge(response)
             )
             lastChallengeByHost[initialHost] = diag
             lastChallengeByHost[finalHost] = diag
@@ -77,6 +79,7 @@ open class NetworkHelper(
             .cache(Cache(cacheDir, cacheSize))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
+            .addInterceptor(CloudflareChallengeInterceptor(cookieJar))
             .addInterceptor(diagnosticObserverInterceptor)
             .addInterceptor(BrotliInterceptor)
             .build()
@@ -123,7 +126,8 @@ open class NetworkHelper(
         val serverHeader: String?,
         val cfMitigatedHeader: String?,
         val hadRequestCookies: Boolean,
-        val timestampMillis: Long
+        val timestampMillis: Long,
+        val isConfirmedCloudflareChallenge: Boolean = false
     )
 
     companion object {

@@ -286,11 +286,35 @@ class ExtensionHostCoreTest {
             override val id: Long = 9001L
             override val name: String = "CrashingExt"
             override val lang: String = "en"
-            override val supportsLatest: Boolean = false
+            override val supportsLatest: Boolean = true
             override fun fetchPopularManga(page: Int): Observable<MangasPage> =
                 throw NoSuchMethodError("missing shim method")
             override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> =
-                Observable.error(HttpException(403))
+                when (query) {
+                    "cf_direct" -> Observable.error(
+                        eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException(
+                            url = "https://cf.example.invalid/search?q=test",
+                            httpCode = 403,
+                            serverHeader = "cloudflare",
+                            cfMitigatedHeader = "challenge",
+                            hadRequestCookies = true
+                        )
+                    )
+                    "cf_wrapped" -> Observable.error(
+                        RuntimeException(
+                            "wrapped failure",
+                            eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException(
+                                url = "https://cf.example.invalid/wrapped",
+                                httpCode = 503,
+                                serverHeader = "cloudflare-nginx",
+                                cfMitigatedHeader = "challenge",
+                                hadRequestCookies = false
+                            )
+                        )
+                    )
+                    "plain_503" -> Observable.error(HttpException(503))
+                    else -> Observable.error(HttpException(403))
+                }
             override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = Observable.empty()
             override fun getFilterList(): FilterList = FilterList()
         }
@@ -305,11 +329,36 @@ class ExtensionHostCoreTest {
         )
         val cfg = SourceConfiguration(sourceId = adapter.metadata.sourceId, timeoutMillis = 500L)
 
-        // Cloudflare HTTP 403 maps to AccessBlocked with browser guidance
-        val cfRes = adapter.searchManga(SourceSearchQuery("test", 1), cfg)
-        assertTrue(cfRes is AppResult.Error)
-        assertTrue((cfRes as AppResult.Error).sourceErrorOrNull() is SourceError.AccessBlocked)
-        assertTrue(cfRes.message.contains("browser internal", ignoreCase = true))
+        // Direct CloudflareChallengeException maps to AccessBlocked with challengeUrl & browser guidance
+        val cfDirect = adapter.searchManga(SourceSearchQuery("cf_direct", 1), cfg)
+        assertTrue(cfDirect is AppResult.Error)
+        val cfDirectErr = (cfDirect as AppResult.Error).sourceErrorOrNull()
+        assertTrue(cfDirectErr is SourceError.AccessBlocked)
+        assertEquals("https://cf.example.invalid/search?q=test", (cfDirectErr as SourceError.AccessBlocked).challengeUrl)
+        assertTrue(cfDirect.message.contains("browser internal", ignoreCase = true))
+        assertTrue(cfDirect.message.contains("Cookie: terpasang"))
+
+        // Wrapped CloudflareChallengeException (inside RuntimeException) also maps to AccessBlocked and does NOT auto-disable
+        val cfWrapped = adapter.searchManga(SourceSearchQuery("cf_wrapped", 1), cfg)
+        assertTrue(cfWrapped is AppResult.Error)
+        val cfWrappedErr = (cfWrapped as AppResult.Error).sourceErrorOrNull()
+        assertTrue(cfWrappedErr is SourceError.AccessBlocked)
+        assertEquals("https://cf.example.invalid/wrapped", (cfWrappedErr as SourceError.AccessBlocked).challengeUrl)
+        assertTrue(cfWrapped.message.contains("Cookie: belum ada"))
+        assertNull(disabledPkg)
+
+        // Ordinary HTTP 403 and 503 without CloudflareChallengeException map to HttpStatusError, NOT AccessBlocked
+        val plain403 = adapter.searchManga(SourceSearchQuery("plain_403", 1), cfg)
+        assertTrue(plain403 is AppResult.Error)
+        val plain403Err = (plain403 as AppResult.Error).sourceErrorOrNull()
+        assertTrue(plain403Err is SourceError.HttpStatusError)
+        assertEquals(403, (plain403Err as SourceError.HttpStatusError).code)
+
+        val plain503 = adapter.searchManga(SourceSearchQuery("plain_503", 1), cfg)
+        assertTrue(plain503 is AppResult.Error)
+        val plain503Err = (plain503 as AppResult.Error).sourceErrorOrNull()
+        assertTrue(plain503Err is SourceError.HttpStatusError)
+        assertEquals(503, (plain503Err as SourceError.HttpStatusError).code)
 
         // 3 consecutive NoSuchMethodError calls do NOT crash and trigger auto-disable
         repeat(3) {
@@ -728,17 +777,194 @@ class ExtensionHostCoreTest {
             }
             .build()
 
-        testClient.newCall(GET("https://challenge.example.invalid/catalog?page=1")).execute().close()
+        var thrown: eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException? = null
+        try {
+            testClient.newCall(GET("https://challenge.example.invalid/catalog?page=1")).execute().close()
+        } catch (e: eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException) {
+            thrown = e
+        }
+        assertNotNull(thrown)
+        assertEquals("https://challenge.example.invalid/catalog?page=1", thrown!!.url)
+        assertEquals(403, thrown.httpCode)
+        assertEquals("cloudflare", thrown.serverHeader)
+        assertEquals("challenge", thrown.cfMitigatedHeader)
+
         val diag = helper.getLastChallengeForHost("challenge.example.invalid")
         assertNotNull(diag)
         assertEquals("https://challenge.example.invalid/catalog?page=1", diag!!.url)
         assertEquals(403, diag.httpCode)
         assertEquals("cloudflare", diag.serverHeader)
         assertEquals("challenge", diag.cfMitigatedHeader)
+        assertTrue(diag.isConfirmedCloudflareChallenge)
 
         statusCode = 200
         testClient.newCall(GET("https://challenge.example.invalid/catalog?page=1")).execute().close()
         assertNull(helper.getLastChallengeForHost("challenge.example.invalid"))
+    }
+
+    @Test
+    fun `CloudflareChallengeInterceptor detects cloudflare and cloudflare-nginx challenges, closes body, never replays GET or POST, and never leaks cookie values`() {
+        val helper = eu.kanade.tachiyomi.network.NetworkHelper(app)
+        val secretCookieValue = "cf_clearance_secret_token_987654"
+        val callCount = AtomicInteger(0)
+        val closedBodies = AtomicInteger(0)
+        var serverHeader = "cloudflare"
+        var responseCode = 403
+
+        val testClient = helper.client.newBuilder()
+            .addInterceptor { chain ->
+                callCount.incrementAndGet()
+                val trackedBody = object : okhttp3.ResponseBody() {
+                    override fun contentType() = "text/html".toMediaType()
+                    override fun contentLength() = 0L
+                    override fun source() = okio.Buffer()
+                    override fun close() {
+                        closedBodies.incrementAndGet()
+                        super.close()
+                    }
+                }
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(responseCode)
+                    .message("Forbidden")
+                    .header("Server", serverHeader)
+                    .header("cf-mitigated", "challenge")
+                    .body(trackedBody)
+                    .build()
+            }
+            .build()
+
+        // 1. GET without cookies -> throws CloudflareChallengeException, closes body, no replay
+        val exNoCookie = runCatching {
+            testClient.newCall(GET("https://cf-test.example.invalid/list")).execute()
+        }.exceptionOrNull() as? eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException
+        assertNotNull(exNoCookie)
+        assertFalse(exNoCookie!!.hadRequestCookies)
+        assertEquals(1, callCount.get())
+        assertEquals(1, closedBodies.get())
+        assertTrue(exNoCookie.message.orEmpty().contains("Cookie: belum ada"))
+
+        // 2. GET with secret cookie -> records hadRequestCookies=true, NEVER leaks cookie value
+        val cookieReq = Request.Builder()
+            .url("https://cf-test.example.invalid/list")
+            .header("Cookie", "cf_clearance=$secretCookieValue")
+            .build()
+        val exWithCookie = runCatching {
+            testClient.newCall(cookieReq).execute()
+        }.exceptionOrNull() as? eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException
+        assertNotNull(exWithCookie)
+        assertTrue(exWithCookie!!.hadRequestCookies)
+        assertEquals(2, callCount.get())
+        assertEquals(2, closedBodies.get())
+        assertTrue(exWithCookie.message.orEmpty().contains("Cookie: terpasang"))
+        assertFalse(exWithCookie.message.orEmpty().contains(secretCookieValue))
+
+        // 3. POST with Server: cloudflare-nginx & HTTP 503 -> throws, closes body, strictly 1 call (never replays POST)
+        serverHeader = "cloudflare-nginx"
+        responseCode = 503
+        val postReq = Request.Builder()
+            .url("https://cf-test.example.invalid/submit")
+            .post(
+                with(okhttp3.RequestBody.Companion) {
+                    "payload=1".toRequestBody("application/x-www-form-urlencoded".toMediaType())
+                }
+            )
+            .build()
+        val exPost = runCatching {
+            testClient.newCall(postReq).execute()
+        }.exceptionOrNull() as? eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException
+        assertNotNull(exPost)
+        assertEquals(503, exPost!!.httpCode)
+        assertEquals("cloudflare-nginx", exPost.serverHeader)
+        assertEquals(3, callCount.get())
+        assertEquals(3, closedBodies.get())
+    }
+
+    @Test
+    fun `CloudflareChallengeInterceptor passes through ordinary 403 and 503 responses without confirmed challenge headers`() {
+        val helper = eu.kanade.tachiyomi.network.NetworkHelper(app)
+        data class Case(val code: Int, val server: String?, val cfMitigated: String?)
+        val cases = listOf(
+            Case(403, "cloudflare", null),           // Cloudflare 403 without cf-mitigated: challenge
+            Case(403, "nginx", "challenge"),         // Non-Cloudflare server
+            Case(503, "cloudflare", null),           // Cloudflare 503 without cf-mitigated: challenge
+            Case(403, "nginx", null),                // Ordinary 403
+            Case(503, "apache", null)                // Ordinary 503
+        )
+
+        cases.forEachIndexed { idx, c ->
+            val testClient = helper.client.newBuilder()
+                .addInterceptor { chain ->
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(c.code)
+                        .message("Error")
+                        .apply {
+                            c.server?.let { header("Server", it) }
+                            c.cfMitigated?.let { header("cf-mitigated", it) }
+                        }
+                        .body("plain error".toResponseBody("text/plain".toMediaType()))
+                        .build()
+                }
+                .build()
+
+            val resp = testClient.newCall(GET("https://ordinary-$idx.example.invalid/page")).execute()
+            assertEquals(c.code, resp.code)
+            resp.close()
+        }
+    }
+
+    @Test
+    fun `Stale ChallengeDiagnostic does not cause subsequent ordinary HttpException 403 to be classified as AccessBlocked`() = runTest {
+        val helper = eu.kanade.tachiyomi.network.NetworkHelper(app)
+        val challengeClient = helper.client.newBuilder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(403)
+                    .message("Forbidden")
+                    .header("Server", "cloudflare")
+                    .header("cf-mitigated", "challenge")
+                    .body("".toResponseBody("text/html".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        // Populate a recent ChallengeDiagnostic for host
+        runCatching {
+            challengeClient.newCall(GET("https://stale.example.invalid/popular")).execute().close()
+        }
+        assertNotNull(helper.getLastChallengeForHost("stale.example.invalid"))
+
+        // Now an extension throws an ordinary HttpException(403) without CloudflareChallengeException
+        val ordinary403Source = object : CatalogueSource {
+            override val id: Long = 9099L
+            override val name: String = "StaleTestExt"
+            override val lang: String = "en"
+            override val supportsLatest: Boolean = false
+            override fun fetchPopularManga(page: Int): Observable<MangasPage> =
+                Observable.error(HttpException(403))
+            override fun fetchSearchManga(page: Int, query: String, filters: FilterList): Observable<MangasPage> =
+                Observable.error(HttpException(403))
+            override fun fetchLatestUpdates(page: Int): Observable<MangasPage> = Observable.empty()
+            override fun getFilterList(): FilterList = FilterList()
+        }
+        val adapter = ExtensionConnectorAdapter(
+            pkgName = "eu.kanade.tachiyomi.extension.en.staletest",
+            catalogueSource = ordinary403Source,
+            dispatchers = dispatchers
+        )
+        val res = adapter.searchManga(
+            SourceSearchQuery("", 1),
+            SourceConfiguration(sourceId = adapter.metadata.sourceId)
+        )
+        assertTrue(res is AppResult.Error)
+        val err = (res as AppResult.Error).sourceErrorOrNull()
+        assertTrue("Expected HttpStatusError, got $err", err is SourceError.HttpStatusError)
+        assertEquals(403, (err as SourceError.HttpStatusError).code)
     }
 
     // -------------------------------------------------------------------------

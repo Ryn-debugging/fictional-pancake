@@ -291,30 +291,36 @@ class ExtensionConnectorAdapter(
     }
 
     private fun mapThrowableToSourceError(t: Throwable): SourceError {
-        val lastChallenge = resolveRecentChallengeDiagnostic()
+        // 1. Authoritative confirmed Cloudflare challenge (unwrapping wrapped causes safely)
+        val cfChallenge = findCloudflareChallengeException(t)
+        if (cfChallenge != null) {
+            return SourceError.AccessBlocked(
+                reason = buildChallengeDiagnosticMessage(
+                    httpCode = cfChallenge.httpCode,
+                    url = cfChallenge.url,
+                    serverHeader = cfChallenge.serverHeader,
+                    cfMitigatedHeader = cfChallenge.cfMitigatedHeader,
+                    hadRequestCookies = cfChallenge.hadRequestCookies
+                ),
+                challengeUrl = cfChallenge.url
+            )
+        }
+
+        // 2. Ordinary HTTP errors (HTTP 403/503 without confirmed CloudflareChallengeException are NOT AccessBlocked)
         if (t is HttpException) {
             return when (t.code) {
-                403, 503 -> SourceError.AccessBlocked(
-                    reason = buildChallengeDiagnosticMessage(t.code, lastChallenge),
-                    challengeUrl = lastChallenge?.url
-                )
                 429 -> SourceError.RateLimited(reason = "HTTP 429 dari ekstensi ${metadata.name}")
                 401 -> SourceError.Unauthorized("HTTP 401: Ekstensi memerlukan login di browser internal.")
                 404 -> SourceError.NotFound("HTTP 404 pada ${metadata.name}")
+                403, 503 -> SourceError.HttpStatusError(
+                    t.code,
+                    "HTTP ${t.code} dari ${metadata.name} (bukan challenge Cloudflare)"
+                )
                 else -> SourceError.HttpStatusError(t.code, "HTTP ${t.code}")
             }
         }
+
         val msg = t.message.orEmpty()
-        if (msg.contains("cloudflare", ignoreCase = true) ||
-            msg.contains("cf-chl", ignoreCase = true) ||
-            msg.contains("captcha", ignoreCase = true) ||
-            lastChallenge?.cfMitigatedHeader != null
-        ) {
-            return SourceError.AccessBlocked(
-                reason = buildChallengeDiagnosticMessage(lastChallenge?.httpCode ?: 403, lastChallenge),
-                challengeUrl = lastChallenge?.url
-            )
-        }
         if (t is IOException) {
             return SourceError.NetworkError(msg.ifBlank { "Gagal terhubung ke server ekstensi" })
         }
@@ -323,29 +329,35 @@ class ExtensionConnectorAdapter(
         )
     }
 
-    private fun resolveRecentChallengeDiagnostic(): eu.kanade.tachiyomi.network.NetworkHelper.ChallengeDiagnostic? {
-        val baseHost = metadata.baseUrl?.let { raw ->
-            runCatching { java.net.URL(raw).host.lowercase() }.getOrNull()
-        } ?: return null
-        val helper = runCatching {
-            uy.kohesive.injekt.Injekt.getInstance<eu.kanade.tachiyomi.network.NetworkHelper>(
-                eu.kanade.tachiyomi.network.NetworkHelper::class.java
-            )
-        }.getOrNull() ?: return null
-        return helper.getLastChallengeForHost(baseHost)
+    private fun findCloudflareChallengeException(
+        root: Throwable
+    ): eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException? {
+        var current: Throwable? = root
+        var depth = 0
+        while (current != null && depth < 10) {
+            if (current is eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeException) {
+                return current
+            }
+            val next = current.cause
+            if (next === current) break
+            current = next
+            depth++
+        }
+        return null
     }
 
     private fun buildChallengeDiagnosticMessage(
         httpCode: Int,
-        diag: eu.kanade.tachiyomi.network.NetworkHelper.ChallengeDiagnostic?
+        url: String?,
+        serverHeader: String?,
+        cfMitigatedHeader: String?,
+        hadRequestCookies: Boolean
     ): String {
         val metaParts = mutableListOf("HTTP $httpCode")
-        diag?.serverHeader?.takeIf { it.isNotBlank() }?.let { metaParts += "Server: $it" }
-        diag?.cfMitigatedHeader?.takeIf { it.isNotBlank() }?.let { metaParts += "cf-mitigated: $it" }
-        if (diag != null) {
-            metaParts += if (diag.hadRequestCookies) "Cookie: terpasang" else "Cookie: belum ada"
-        }
-        val urlLine = diag?.url?.takeIf { it.isNotBlank() }?.let { "\nURL: $it" }.orEmpty()
+        serverHeader?.takeIf { it.isNotBlank() }?.let { metaParts += "Server: $it" }
+        cfMitigatedHeader?.takeIf { it.isNotBlank() }?.let { metaParts += "cf-mitigated: $it" }
+        metaParts += if (hadRequestCookies) "Cookie: terpasang" else "Cookie: belum ada"
+        val urlLine = url?.takeIf { it.isNotBlank() }?.let { "\nURL: $it" }.orEmpty()
         return "${metaParts.joinToString(" • ")}$urlLine\nBuka di browser internal untuk verifikasi manual lalu coba lagi."
     }
 
