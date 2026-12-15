@@ -3,7 +3,7 @@ package eu.kanade.tachiyomi.network
 import android.content.Context
 import android.webkit.WebSettings
 import com.mangaflow.app.BuildConfig
-import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeInterceptor
+import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import java.io.File
@@ -51,7 +51,7 @@ open class NetworkHelper(
             if (recent != null && (recent.url.contains(initialHost, ignoreCase = true) || recent.url.contains(finalHost, ignoreCase = true))) {
                 lastAnyChallenge = null
             }
-        } else if (response.code == 403 || response.code == 503 || CloudflareChallengeInterceptor.isCloudflareChallenge(response)) {
+        } else if (response.code == 403 || response.code == 503 || CloudflareInterceptor.isCloudflareChallenge(response)) {
             val diag = ChallengeDiagnostic(
                 url = response.request.url.toString(),
                 httpCode = response.code,
@@ -59,7 +59,7 @@ open class NetworkHelper(
                 cfMitigatedHeader = cfMitigated,
                 hadRequestCookies = hadCookies,
                 timestampMillis = System.currentTimeMillis(),
-                isConfirmedCloudflareChallenge = CloudflareChallengeInterceptor.isCloudflareChallenge(response)
+                isConfirmedCloudflareChallenge = CloudflareInterceptor.isCloudflareChallenge(response)
             )
             lastChallengeByHost[initialHost] = diag
             lastChallengeByHost[finalHost] = diag
@@ -79,7 +79,7 @@ open class NetworkHelper(
             .cache(Cache(cacheDir, cacheSize))
             .addInterceptor(UncaughtExceptionInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
-            .addInterceptor(CloudflareChallengeInterceptor(cookieJar))
+            .addInterceptor(CloudflareInterceptor(cookieJar))
             .addInterceptor(diagnosticObserverInterceptor)
             .addInterceptor(BrotliInterceptor)
             .build()

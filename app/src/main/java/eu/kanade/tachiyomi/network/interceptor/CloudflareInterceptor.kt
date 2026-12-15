@@ -38,7 +38,7 @@ class CloudflareChallengeException(
  * Intentionally performs no headless WebView solving, no fingerprint spoofing, and no automatic
  * request replay inside OkHttp (preserving non-idempotent request safety).
  */
-class CloudflareChallengeInterceptor(
+class CloudflareInterceptor(
     private val cookieJar: AndroidCookieJar
 ) : Interceptor {
 

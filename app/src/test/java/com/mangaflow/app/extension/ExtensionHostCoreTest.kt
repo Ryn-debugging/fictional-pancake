@@ -747,14 +747,18 @@ class ExtensionHostCoreTest {
     }
 
     @Test
-    fun `NetworkHelper default client registers UncaughtExceptionInterceptor first and UserAgentInterceptor second`() {
+    fun `NetworkHelper default client satisfies Keiyoushi KeiSource interceptor invariants`() {
         val helper = eu.kanade.tachiyomi.network.NetworkHelper(app)
         val interceptors = helper.client.interceptors
-        assertTrue(interceptors.size >= 2)
+        val networkInterceptors = helper.client.networkInterceptors
+        assertTrue(interceptors.size >= 3)
         assertTrue(interceptors[0] is eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor)
         assertEquals("UncaughtExceptionInterceptor", interceptors[0]::class.java.simpleName)
         assertTrue(interceptors[1] is eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor)
         assertEquals("UserAgentInterceptor", interceptors[1]::class.java.simpleName)
+        assertTrue(interceptors.any { it.javaClass.simpleName == "CloudflareInterceptor" })
+        assertTrue(networkInterceptors.none { it.javaClass.simpleName == "IgnoreGzipInterceptor" })
+        assertTrue(networkInterceptors.none { it is okhttp3.brotli.BrotliInterceptor })
     }
 
     @Test
