@@ -17,8 +17,8 @@ android {
         applicationId = "com.mangaflow.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 146
-        versionName = "1.4.6"
+        versionCode = 147
+        versionName = "1.4.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

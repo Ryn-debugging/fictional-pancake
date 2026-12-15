@@ -103,12 +103,12 @@ class PartCWorkerAndReleaseUnitTest {
         )
     }
 
-    // ── Version 1.4.6 & User-Agent check (Item 12 / 14 / 15) ─────────────────
+    // ── Version 1.4.7 & User-Agent check (Item 12 / 14 / 15) ─────────────────
 
     @Test
     fun `BuildConfig reflects current release version and transport sends honest MangaFlow User-Agent`() = runTest {
-        assertEquals("1.4.6", BuildConfig.VERSION_NAME)
-        assertEquals(146, BuildConfig.VERSION_CODE)
+        assertEquals("1.4.7", BuildConfig.VERSION_NAME)
+        assertEquals(147, BuildConfig.VERSION_CODE)
 
         val recordedUaHeaders = mutableListOf<String?>()
         val transport = UrlConnectionSourceHttpTransport(
@@ -138,7 +138,7 @@ class PartCWorkerAndReleaseUnitTest {
         )
 
         transport.get("https://api.example.org/health")
-        assertEquals(listOf("MangaFlow/1.4.6 (Android)"), recordedUaHeaders)
+        assertEquals(listOf("MangaFlow/1.4.7 (Android)"), recordedUaHeaders)
 
         // Explicit User-Agent header passed by caller is preserved cleanly
         transport.get(
@@ -418,5 +418,59 @@ class PartCBrowserAndNavigationUiTest {
         assertNotNull("Expected Android WebView inside InAppBrowserScreen", webView)
         val thirdPartyCookiesEnabled = CookieManager.getInstance().acceptThirdPartyCookies(webView!!)
         assertFalse("Third-party cookies must be disabled in InAppBrowser WebView", thirdPartyCookiesEnabled)
+    }
+
+    @Test
+    fun `Browser completion token triggers at most one catalog refresh per verification completion`() {
+        val savedStateHandle = androidx.lifecycle.SavedStateHandle()
+        var refreshCount = 0
+
+        composeRule.setContent {
+            com.mangaflow.app.presentation.navigation.HandleSingleBrowserCompletionRefresh(
+                savedStateHandle = savedStateHandle,
+                enabled = true,
+                onRefresh = { refreshCount++ }
+            )
+        }
+
+        // Initial state (token 0L): 0 refreshes
+        composeRule.waitForIdle()
+        assertEquals(0, refreshCount)
+
+        // First successful browser verification completion: triggers exactly 1 refresh and resets token to 0L
+        composeRule.runOnIdle {
+            savedStateHandle[com.mangaflow.app.presentation.navigation.IN_APP_BROWSER_COMPLETION_TOKEN_KEY] = 1001L
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, refreshCount)
+        assertEquals(
+            0L,
+            savedStateHandle.get<Long>(com.mangaflow.app.presentation.navigation.IN_APP_BROWSER_COMPLETION_TOKEN_KEY)
+        )
+
+        // Duplicate token replay (e.g. recomposition / restored state): must NOT trigger a second refresh
+        composeRule.runOnIdle {
+            savedStateHandle[com.mangaflow.app.presentation.navigation.IN_APP_BROWSER_COMPLETION_TOKEN_KEY] = 1001L
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, refreshCount)
+
+        // Zero token (e.g. failed cookie sync): must NOT trigger refresh
+        composeRule.runOnIdle {
+            savedStateHandle[com.mangaflow.app.presentation.navigation.IN_APP_BROWSER_COMPLETION_TOKEN_KEY] = 0L
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, refreshCount)
+
+        // Distinct second verification completion: triggers 1 more refresh (total 2) and resets token to 0L
+        composeRule.runOnIdle {
+            savedStateHandle[com.mangaflow.app.presentation.navigation.IN_APP_BROWSER_COMPLETION_TOKEN_KEY] = 2002L
+        }
+        composeRule.waitForIdle()
+        assertEquals(2, refreshCount)
+        assertEquals(
+            0L,
+            savedStateHandle.get<Long>(com.mangaflow.app.presentation.navigation.IN_APP_BROWSER_COMPLETION_TOKEN_KEY)
+        )
     }
 }

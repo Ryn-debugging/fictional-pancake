@@ -485,19 +485,11 @@ fun MangaFlowNavHost(
             androidx.compose.runtime.LaunchedEffect(route.sourceId, catalogVm) {
                 catalogVm?.initialize(route.sourceId)
             }
-            val browserCompletionToken by backStackEntry.savedStateHandle
-                .getStateFlow("in_app_browser_completion_token", 0L)
-                .collectAsStateWithLifecycle()
-            var lastHandledToken by androidx.compose.runtime.saveable.rememberSaveable {
-                androidx.compose.runtime.mutableLongStateOf(0L)
-            }
-            androidx.compose.runtime.LaunchedEffect(browserCompletionToken, catalogVm) {
-                if (browserCompletionToken != 0L && browserCompletionToken != lastHandledToken && catalogVm != null) {
-                    lastHandledToken = browserCompletionToken
-                    backStackEntry.savedStateHandle["in_app_browser_completion_token"] = 0L
-                    catalogVm.refresh()
-                }
-            }
+            HandleSingleBrowserCompletionRefresh(
+                savedStateHandle = backStackEntry.savedStateHandle,
+                enabled = catalogVm != null,
+                onRefresh = { catalogVm?.refresh() }
+            )
             val uiState = if (catalogVm != null) {
                 val state by catalogVm.uiState.collectAsStateWithLifecycle()
                 state
@@ -857,11 +849,34 @@ fun MangaFlowNavHost(
                     if (synced) {
                         appState.navController.previousBackStackEntry
                             ?.savedStateHandle
-                            ?.set("in_app_browser_completion_token", System.nanoTime())
+                            ?.set(IN_APP_BROWSER_COMPLETION_TOKEN_KEY, System.nanoTime())
                     }
                     appState.navigateBack()
                 }
             )
+        }
+    }
+}
+
+internal const val IN_APP_BROWSER_COMPLETION_TOKEN_KEY = "in_app_browser_completion_token"
+
+@Composable
+internal fun HandleSingleBrowserCompletionRefresh(
+    savedStateHandle: androidx.lifecycle.SavedStateHandle,
+    enabled: Boolean,
+    onRefresh: () -> Unit
+) {
+    val browserCompletionToken by savedStateHandle
+        .getStateFlow(IN_APP_BROWSER_COMPLETION_TOKEN_KEY, 0L)
+        .collectAsStateWithLifecycle()
+    var lastHandledToken by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableLongStateOf(0L)
+    }
+    androidx.compose.runtime.LaunchedEffect(browserCompletionToken, enabled) {
+        if (browserCompletionToken != 0L && browserCompletionToken != lastHandledToken && enabled) {
+            lastHandledToken = browserCompletionToken
+            savedStateHandle[IN_APP_BROWSER_COMPLETION_TOKEN_KEY] = 0L
+            onRefresh()
         }
     }
 }
