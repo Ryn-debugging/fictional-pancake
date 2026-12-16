@@ -1,21 +1,21 @@
 # MangaFlow
 
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20API%2026--35-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?logo=kotlin&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2B%20Material%203-4285F4)
-[![Release](https://img.shields.io/badge/Release-v1.4.6-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.6)
-![Tests](https://img.shields.io/badge/Tests-180%20Passed%20%7C%200%20Lint%20Errors-brightgreen)
+[![Release](https://img.shields.io/badge/Release-v1.4.9-blue)](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.9)
+![Tests](https://img.shields.io/badge/Tests-187%20Passed%20%7C%200%20Lint%20Errors-brightgreen)
 
 **MangaFlow** adalah aplikasi pembaca manga dan komik Android yang ringan, mengutamakan mode **offline-first**, dan mendukung berbagai sumber baca. Kamu bisa membaca arsip komik lokal (`.cbz`/`.zip`/`.pdf`/folder gambar), menelusuri katalog sumber bawaan (**MangaDex**), server LAN pribadi (Komga, Kavita, LANraragi), serta memasang **ekstensi eksternal kompatibel Mihon / Tachiyomi (`extensions-lib` 1.3–1.5 & `tachiyomix` 1.6)** dari repositori pilihanmu sendiri.
 
 ---
 
-## Download APK (v1.4.6)
+## Download APK (v1.4.9)
 
-Unduh APK melalui halaman **[GitHub Releases v1.4.6](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.6)**:
+Unduh APK melalui halaman **[GitHub Releases v1.4.9](https://github.com/Ryn-debugging/fictional-pancake/releases/tag/v1.4.9)**:
 
-- **Build Sideload Lokal (`MangaFlow-v1.4.6-releaseLocal.apk`):** `4,964,230` bytes (`4.73 MiB`, R8 shrunk + debug-signed — **langsung bisa dipasang di HP Android 8.0+**) • SHA-256 `034ad340c697e0866b56a6fb9792f8b2f64a78b014067a5886a9db47337460c2`
-- **Build Rilis R8 Unsigned (`MangaFlow-v1.4.6-release-unsigned.apk`):** `4,951,933` bytes (`4.72 MiB`, optimasi R8 minification & resource shrinking — siap ditandatangani release keystore pribadi) • SHA-256 `57afee3cfe07a332cb7f759da95ed069d6c5610fd3f3b7d183280978fecc9c67`
+- **Build Sideload Lokal (`MangaFlow-v1.4.9-releaseLocal.apk`):** `8,084,430` bytes (`7.71 MiB`, R8 shrunk + debug-signed — **langsung bisa dipasang di HP Android 8.0+**) • SHA-256 `4c04a5aa30bfbbbd4eef822fc5a3e3b102853a88e9a1d64a20ac3462b91554e0`
+- **Build Rilis R8 Unsigned (`MangaFlow-v1.4.9-release-unsigned.apk`):** `8,072,142` bytes (`7.70 MiB`, optimasi R8 minification & resource shrinking — siap ditandatangani release keystore pribadi) • SHA-256 `38be174d67e1db7ce3eb69a88ed25ace3ab167e9d870b20f306b164db6ea5137`
 
 > **Catatan Penting Keamanan Rilis:** Varian `releaseLocal` ditandatangani dengan **debug keystore** dan ditujukan untuk pengujian atau *sideloading* lokal—bukan untuk distribusi toko aplikasi publik.
 
@@ -91,12 +91,12 @@ adb install -r app/build/outputs/apk/releaseLocal/app-releaseLocal.apk
 <details>
 <summary><strong>Tech Stack, Struktur Build & Konfigurasi Signing</strong></summary>
 
-- **Versi Aplikasi:** `1.4.2` (`versionCode = 142`)
-- **Bahasa & UI:** Kotlin `2.0.21` (JVM 17, `-Xjvm-default=all-compatibility`), Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4`
-- **Database & Penyimpanan:** Room `2.6.1` (Skema v1–v5 dengan migrasi non-destruktif di `app/schemas/`), Android Storage Access Framework (`documentfile:1.0.1`), `CbzRandomAccess`, Android native `PdfRenderer` (`PdfDocumentHelper`)
-- **Jaringan, Ekstensi & Background:** OkHttp + Brotli + DoH, RxJava 1 (kompatibilitas ekstensi), `WorkManager` `2.9.1`, `Jsoup` `1.18.3`, Coil `2.7.0`, Kotlinx Serialization JSON + Okio `1.7.3`, `ProfileInstaller` `1.4.1`
+- **Versi Aplikasi:** `1.4.9` (`versionCode = 149`)
+- **Bahasa & UI:** Kotlin `2.2.21` (JVM 17, `-Xjvm-default=all-compatibility`), Jetpack Compose BOM `2024.10.01`, Material 3, Navigation Compose `2.8.4`
+- **Database & Penyimpanan:** Room `2.7.2` (Skema v1–v5 dengan migrasi non-destruktif di `app/schemas/`), Android Storage Access Framework (`documentfile:1.0.1`), `CbzRandomAccess`, Android native `PdfRenderer` (`PdfDocumentHelper`)
+- **Jaringan, Ekstensi & Background:** OkHttp `5.3.2` + Brotli + Zstd + DoH, RxJava 1 (kompatibilitas ekstensi), `WorkManager` `2.9.1`, `Jsoup` `1.18.3`, Coil `2.7.0`, Kotlinx Serialization JSON + Okio + Protobuf `1.9.0`, `ProfileInstaller` `1.4.1`
 - **Target SDK:** `minSdk = 26` (Android 8.0) • `compileSdk = 35` • `targetSdk = 35` (Android 15)
-- **Pengujian:** JUnit 4, Robolectric `4.14.1` (Native Skia), Compose UI Test, Room & WorkManager Testing (**43 suite / 178 test lulus**, **0 lint error**)
+- **Pengujian:** JUnit 4, Robolectric `4.14.1` (Native Skia), Compose UI Test, Room & WorkManager Testing (**43 suite / 187 test lulus**, **0 lint error**)
 
 **Signed Production Release:**
 Buat file lokal `keystore.properties` (sudah diabaikan `.gitignore`) atau atur variabel lingkungan `MANGAFLOW_KEYSTORE_PATH`, `MANGAFLOW_KEYSTORE_PASSWORD`, `MANGAFLOW_KEY_ALIAS`, dan `MANGAFLOW_KEY_PASSWORD`, lalu jalankan:
