@@ -49,6 +49,7 @@
 -keep interface okhttp3.** { *; }
 -keep class okio.** { *; }
 -keep interface okio.** { *; }
+-keep class com.squareup.zstd.** { *; }
 -keep class org.jsoup.** { *; }
 -keep class androidx.preference.** { *; }
 -keep class kotlin.** { *; }

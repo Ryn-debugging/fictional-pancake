@@ -1,8 +1,8 @@
 [versions]
 agp = "8.5.2"
-kotlin = "2.0.21"
-ksp = "2.0.21-1.0.28"
-room = "2.6.1"
+kotlin = "2.2.21"
+ksp = "2.2.21-2.0.4"
+room = "2.7.2"
 work = "2.9.1"
 kotlinxSerializationJson = "1.7.3"
 coroutines = "1.9.0"
@@ -14,7 +14,7 @@ navigationCompose = "2.8.4"
 documentfile = "1.0.1"
 coil = "2.7.0"
 jsoup = "1.18.3"
-okhttp = "4.12.0"
+okhttp = "5.3.2"
 rxjava = "1.3.8"
 preference = "1.2.1"
 profileinstaller = "1.4.1"
@@ -45,6 +45,7 @@ coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coi
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-brotli = { group = "com.squareup.okhttp3", name = "okhttp-brotli", version.ref = "okhttp" }
+okhttp-zstd = { group = "com.squareup.okhttp3", name = "okhttp-zstd", version.ref = "okhttp" }
 okhttp-dnsoverhttps = { group = "com.squareup.okhttp3", name = "okhttp-dnsoverhttps", version.ref = "okhttp" }
 okhttp-logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 rxjava = { group = "io.reactivex", name = "rxjava", version.ref = "rxjava" }
