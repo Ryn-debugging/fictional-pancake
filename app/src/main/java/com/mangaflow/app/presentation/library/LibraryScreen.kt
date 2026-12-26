@@ -81,9 +81,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
@@ -92,6 +94,12 @@ import com.mangaflow.app.core.designsystem.component.ErrorStateView
 import com.mangaflow.app.core.designsystem.component.LoadingStateView
 import com.mangaflow.app.core.designsystem.component.MangaGridCard
 import com.mangaflow.app.core.designsystem.component.MangaListRowCard
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.component.PokachiLogoMark
+import com.mangaflow.app.core.designsystem.component.PokachiPillButton
+import com.mangaflow.app.core.designsystem.component.PokachiPillStyle
 import com.mangaflow.app.core.designsystem.component.StatusFilterChipRow
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
 import com.mangaflow.app.domain.model.Category
@@ -364,123 +372,135 @@ fun LibraryScreen(
             } else {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = stringResource(R.string.nav_library),
-                            style = MaterialTheme.typography.titleLarge
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PokachiLogoMark(size = 24.dp)
+                            Text(
+                                text = stringResource(R.string.nav_library),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (filteredItems.isNotEmpty() && !hasBatchCapabilities) {
+                                PokachiGlassBadge(
+                                    text = filteredItems.size.toString(),
+                                    highlighted = true
+                                )
+                            }
+                        }
                     },
                     actions = {
-                        if (onOpenDownloads != null) {
-                            IconButton(
-                                onClick = onOpenDownloads,
-                                modifier = Modifier.testTag("library_open_downloads_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DownloadForOffline,
-                                    contentDescription = stringResource(R.string.nav_downloads)
-                                )
-                            }
-                        }
-
-                        if (onCreateCategory != null) {
-                            IconButton(
-                                onClick = { showCategoryManagerDialog = true },
-                                modifier = Modifier.testTag("library_manage_categories_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.Label,
-                                    contentDescription = "Manage categories"
-                                )
-                            }
-                        }
-
-                        if (onRefreshUpdates != null) {
-                            IconButton(
-                                onClick = onRefreshUpdates,
-                                enabled = actionStatus !is LibraryActionStatus.Working,
-                                modifier = Modifier.testTag("library_refresh_updates_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Refresh,
-                                    contentDescription = "Check library updates"
-                                )
-                            }
-                        }
-
-                        if (hasBatchCapabilities && allItems.isNotEmpty()) {
-                            IconButton(
-                                onClick = { isSelectionMode = true },
-                                modifier = Modifier.testTag("library_select_mode_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CheckBox,
-                                    contentDescription = "Select multiple titles"
-                                )
-                            }
-                        }
-
-                        IconButton(
-                            onClick = onOpenSearch,
-                            modifier = Modifier.testTag("library_open_search_button")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = stringResource(R.string.library_open_search)
+                            if (onOpenDownloads != null) {
+                                PokachiGlassIconButton(
+                                    onClick = onOpenDownloads,
+                                    icon = Icons.Outlined.DownloadForOffline,
+                                    contentDescription = stringResource(R.string.nav_downloads),
+                                    size = 32.dp,
+                                    modifier = Modifier.testTag("library_open_downloads_button")
+                                )
+                            }
+
+                            if (onCreateCategory != null) {
+                                PokachiGlassIconButton(
+                                    onClick = { showCategoryManagerDialog = true },
+                                    icon = Icons.AutoMirrored.Outlined.Label,
+                                    contentDescription = "Manage categories",
+                                    size = 32.dp,
+                                    modifier = Modifier.testTag("library_manage_categories_button")
+                                )
+                            }
+
+                            if (onRefreshUpdates != null) {
+                                PokachiGlassIconButton(
+                                    onClick = {
+                                        if (actionStatus !is LibraryActionStatus.Working) {
+                                            onRefreshUpdates()
+                                        }
+                                    },
+                                    icon = Icons.Outlined.Refresh,
+                                    contentDescription = "Check library updates",
+                                    size = 32.dp,
+                                    modifier = Modifier.testTag("library_refresh_updates_button")
+                                )
+                            }
+
+                            if (hasBatchCapabilities && allItems.isNotEmpty()) {
+                                PokachiGlassIconButton(
+                                    onClick = { isSelectionMode = true },
+                                    icon = Icons.Outlined.CheckBox,
+                                    contentDescription = "Select multiple titles",
+                                    size = 32.dp,
+                                    modifier = Modifier.testTag("library_select_mode_button")
+                                )
+                            }
+
+                            PokachiGlassIconButton(
+                                onClick = onOpenSearch,
+                                icon = Icons.Outlined.Search,
+                                contentDescription = stringResource(R.string.library_open_search),
+                                size = 32.dp,
+                                modifier = Modifier.testTag("library_open_search_button")
                             )
-                        }
 
-                        IconButton(
-                            onClick = {
-                                val next = if (layoutMode == LibraryLayoutMode.GRID) {
-                                    LibraryLayoutMode.LIST
-                                } else {
-                                    LibraryLayoutMode.GRID
-                                }
-                                if (onSelectLayoutMode != null) {
-                                    onSelectLayoutMode(next)
-                                } else {
-                                    localLayoutMode = next
-                                }
-                            },
-                            modifier = Modifier.testTag("library_layout_toggle_button")
-                        ) {
-                            Icon(
-                                imageVector = if (layoutMode == LibraryLayoutMode.GRID) {
+                            PokachiGlassIconButton(
+                                onClick = {
+                                    val next = if (layoutMode == LibraryLayoutMode.GRID) {
+                                        LibraryLayoutMode.LIST
+                                    } else {
+                                        LibraryLayoutMode.GRID
+                                    }
+                                    if (onSelectLayoutMode != null) {
+                                        onSelectLayoutMode(next)
+                                    } else {
+                                        localLayoutMode = next
+                                    }
+                                },
+                                icon = if (layoutMode == LibraryLayoutMode.GRID) {
                                     Icons.Outlined.ViewAgenda
                                 } else {
                                     Icons.Outlined.GridView
                                 },
-                                contentDescription = stringResource(R.string.library_toggle_layout)
+                                contentDescription = stringResource(R.string.library_toggle_layout),
+                                size = 32.dp,
+                                modifier = Modifier.testTag("library_layout_toggle_button")
                             )
-                        }
 
-                        Box {
-                            IconButton(
-                                onClick = { showSortMenu = true },
-                                modifier = Modifier.testTag("library_sort_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                    contentDescription = stringResource(R.string.library_sort_options)
+                            Box {
+                                PokachiGlassIconButton(
+                                    onClick = { showSortMenu = true },
+                                    icon = Icons.AutoMirrored.Outlined.Sort,
+                                    contentDescription = stringResource(R.string.library_sort_options),
+                                    size = 32.dp,
+                                    modifier = Modifier.testTag("library_sort_button")
                                 )
-                            }
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false }
-                            ) {
-                                LibrarySortOption.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(text = option.displayName) },
-                                        onClick = {
-                                            if (onSelectSortOption != null) {
-                                                onSelectSortOption(option)
-                                            } else {
-                                                localSortOption = option
-                                            }
-                                            showSortMenu = false
-                                        },
-                                        modifier = Modifier.testTag("library_sort_option_${option.name.lowercase()}")
-                                    )
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    LibrarySortOption.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(text = option.displayName) },
+                                            onClick = {
+                                                if (onSelectSortOption != null) {
+                                                    onSelectSortOption(option)
+                                                } else {
+                                                    localSortOption = option
+                                                }
+                                                showSortMenu = false
+                                            },
+                                            modifier = Modifier.testTag("library_sort_option_${option.name.lowercase()}")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -494,16 +514,16 @@ fun LibraryScreen(
         },
         floatingActionButton = {
             if (!isSelectionMode && (onImportDocuments != null || onImportFolderTree != null)) {
-                ExtendedFloatingActionButton(
+                PokachiPillButton(
+                    text = "Import",
                     onClick = { showImportDialog = true },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Add,
-                            contentDescription = null
-                        )
-                    },
-                    text = { Text(text = "Import") },
-                    modifier = Modifier.testTag("library_import_fab")
+                    style = PokachiPillStyle.PRIMARY_SILVER,
+                    leadingIcon = Icons.Outlined.Add,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .height(44.dp)
+                        .testTag("library_import_fab")
                 )
             }
         },
@@ -546,7 +566,7 @@ fun LibraryScreen(
                 onSelectStatus = { tapped ->
                     selectedStatus = if (selectedStatus == tapped) null else tapped
                 },
-                modifier = Modifier.padding(bottom = 4.dp)
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
             )
 
             if (categories.isNotEmpty()) {
@@ -559,12 +579,12 @@ fun LibraryScreen(
                 ) {
                     items(categories, key = { it.id }) { category ->
                         val selected = selectedCategoryName.equals(category.name, ignoreCase = true)
-                        FilterChip(
+                        PokachiGlassChip(
+                            label = category.name,
                             selected = selected,
                             onClick = {
                                 selectedCategoryName = if (selected) null else category.name
                             },
-                            label = { Text(text = category.name) },
                             modifier = Modifier.testTag(
                                 "library_category_chip_${category.name.lowercase()}"
                             )
@@ -684,18 +704,18 @@ fun LibraryScreen(
                                 }
                             } else if (layoutMode == LibraryLayoutMode.GRID) {
                                 LazyVerticalGrid(
-                                    columns = GridCells.Adaptive(minSize = 152.dp),
+                                    columns = GridCells.Adaptive(minSize = 108.dp),
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .testTag("library_grid_container"),
                                     contentPadding = PaddingValues(
                                         start = 16.dp,
                                         end = 16.dp,
-                                        top = 12.dp,
-                                        bottom = 88.dp
+                                        top = 8.dp,
+                                        bottom = 104.dp
                                     ),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     items(filteredItems, key = { it.id }) { manga ->
                                         val isItemSelected = manga.id in selectedMangaIds

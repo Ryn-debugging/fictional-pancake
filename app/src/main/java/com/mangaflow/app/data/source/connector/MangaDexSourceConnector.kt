@@ -140,6 +140,23 @@ class MangaDexSourceConnector(
         }
     }
 
+    override suspend fun getFilterMetadata(
+        config: SourceConfiguration
+    ): com.mangaflow.app.domain.source.SourceFilterMetadata =
+        com.mangaflow.app.domain.source.SourceFilterMetadata(
+            genres = MANGADEX_GENRE_TAGS.map { (name, id) ->
+                com.mangaflow.app.domain.source.GenreOption(
+                    id = id,
+                    name = name,
+                    supportsExclude = true
+                )
+            },
+            statuses = MANGADEX_STATUS_OPTIONS.map { (id, name) ->
+                com.mangaflow.app.domain.source.StatusOption(id = id, name = name)
+            },
+            supportsGenreExclude = true
+        )
+
     override suspend fun searchManga(
         query: SourceSearchQuery,
         config: SourceConfiguration
@@ -169,6 +186,21 @@ class MangaDexSourceConnector(
             val trimmedQuery = query.query.trim()
             if (trimmedQuery.isNotEmpty()) {
                 append("&title=").append(URLEncoder.encode(trimmedQuery, StandardCharsets.UTF_8.name()))
+            }
+            query.includedGenres
+                .mapNotNull { resolveMangaDexTagUuid(it) }
+                .distinct()
+                .forEach { tagUuid ->
+                    append("&includedTags[]=").append(URLEncoder.encode(tagUuid, StandardCharsets.UTF_8.name()))
+                }
+            query.excludedGenres
+                .mapNotNull { resolveMangaDexTagUuid(it) }
+                .distinct()
+                .forEach { tagUuid ->
+                    append("&excludedTags[]=").append(URLEncoder.encode(tagUuid, StandardCharsets.UTF_8.name()))
+                }
+            resolveMangaDexStatusParam(query.statusFilterName)?.let { statusParam ->
+                append("&status[]=").append(URLEncoder.encode(statusParam, StandardCharsets.UTF_8.name()))
             }
         }
 
@@ -565,5 +597,59 @@ class MangaDexSourceConnector(
         const val DEFAULT_BASE_URL: String = "https://api.mangadex.org"
         const val UPLOADS_BASE_URL: String = "https://uploads.mangadex.org"
         const val DEFAULT_MIN_REQUEST_INTERVAL_MS: Long = 250L
+
+        /**
+         * Official MangaDex API v5 Genre/Theme Tag UUIDs (`GET /manga/tag`).
+         */
+        val MANGADEX_GENRE_TAGS: List<Pair<String, String>> = listOf(
+            "Action" to "391b0423-d847-456f-aff0-8b0cfc03066b",
+            "Adventure" to "87cc87cd-a395-47af-b27a-93258283bbc6",
+            "Comedy" to "4d32cc48-9f00-4cca-9b5a-a839f0764984",
+            "Drama" to "b9af3a63-f058-46de-a9a0-e0c13906197a",
+            "Fantasy" to "cdc58593-87dd-415e-bbc0-2ec27bf404cc",
+            "Historical" to "33771934-028e-4cb3-8744-691e866a923e",
+            "Horror" to "cdad7e68-1419-41dd-a5bf-45b869850c5d",
+            "Isekai" to "ace04997-f6bd-436e-b261-779182193d3d",
+            "Mecha" to "50880a9d-5440-4732-9afb-8f457127e836",
+            "Mystery" to "ee968100-4191-4968-93d3-f82d72be7e46",
+            "Psychological" to "3b60b75c-a2d7-4860-ab56-05f391bb889c",
+            "Romance" to "423e2eae-a7a2-4a8b-ac03-a8351462d71d",
+            "Sci-Fi" to "256c8bd9-4904-4360-bf4f-508a76d67183",
+            "Slice of Life" to "e5301a23-ebd9-49dd-a0cb-2add944c7fe9",
+            "Sports" to "69964a64-2f90-4d33-beeb-f3ed2875eb4c",
+            "Supernatural" to "eabc5b4c-6aff-42f3-b657-3e90cbd00b75",
+            "Thriller" to "07251805-a27e-4d59-b488-f0bfbec15168"
+        )
+
+        val MANGADEX_STATUS_OPTIONS: List<Pair<String, String>> = listOf(
+            "ongoing" to "Ongoing",
+            "completed" to "Completed",
+            "hiatus" to "Hiatus",
+            "cancelled" to "Cancelled"
+        )
+
+        private val TAG_UUID_REGEX = Regex(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        )
+
+        fun resolveMangaDexTagUuid(genreNameOrUuid: String): String? {
+            val trimmed = genreNameOrUuid.trim()
+            if (trimmed.isEmpty()) return null
+            if (TAG_UUID_REGEX.matches(trimmed)) return trimmed
+            return MANGADEX_GENRE_TAGS.firstOrNull { (name, _) ->
+                name.equals(trimmed, ignoreCase = true)
+            }?.second
+        }
+
+        fun resolveMangaDexStatusParam(rawStatus: String?): String? {
+            val normalized = rawStatus?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+            return when {
+                normalized.contains("ongoing") || normalized == "reading" -> "ongoing"
+                normalized.contains("complete") -> "completed"
+                normalized.contains("hiatus") || normalized.contains("hold") -> "hiatus"
+                normalized.contains("cancel") -> "cancelled"
+                else -> null
+            }
+        }
     }
 }

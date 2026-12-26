@@ -2,67 +2,95 @@ package com.mangaflow.app.core.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark-first MangaFlow Palette (low-glare obsidian surfaces + crisp cyan-teal & coral accents)
-val ObsidianBackground = Color(0xFF0E1117)
-val ObsidianSurface = Color(0xFF151A23)
-val ObsidianSurfaceContainer = Color(0xFF1B222E)
-val ObsidianSurfaceVariant = Color(0xFF242D3C)
-val OnObsidian = Color(0xFFE6ECF5)
-val OnObsidianMuted = Color(0xFF9AA7B8)
-val ObsidianOutline = Color(0xFF39465A)
+// Pokachi "Dark Grey & Silver Frosted Glass" Palette (FigCraft TJ4-SXJ-323 — zero gold)
+val PokachiObsidian = Color(0xFF0E1014)
+val PokachiCanvasTop = Color(0xFF121418)
+val PokachiCanvasBottom = Color(0xFF0A0C0F)
+val PokachiSlateGlass = Color(0xFF1B1E24)
+val PokachiSubtleGlass = Color(0xFF15181E)
+val PokachiDockGlass = Color(0xFF242830)
+val PokachiDockBottom = Color(0xFF13161C)
 
-val FlowCyanDark = Color(0xFF58C4DC)
-val OnFlowCyanDark = Color(0xFF003641)
-val FlowCyanContainerDark = Color(0xFF0E4D5C)
-val OnFlowCyanContainerDark = Color(0xFFB5EBFF)
+val PokachiPlatinumSilver = Color(0xFFE2E6EE)
+val PokachiOnSilver = Color(0xFF0F1115)
+val PokachiSilverSoft = Color(0x22E2E6EE)
+val PokachiSilverGlow = Color(0x36E2E6EE)
+val PokachiSilverContainer = Color(0xFF2B303A)
+val PokachiOnSilverContainer = Color(0xFFF2F4F8)
 
-val SlateBlueDark = Color(0xFFB4C5E4)
-val OnSlateBlueDark = Color(0xFF1E2F47)
-val SlateBlueContainerDark = Color(0xFF34465F)
-val OnSlateBlueContainerDark = Color(0xFFD6E3FF)
+val PokachiPeriwinkle = Color(0xFFB6C5FA)
+val PokachiOnPeriwinkle = Color(0xFF11131A)
+val PokachiPeriwinkleContainer = Color(0xFF26304A)
+val PokachiOnPeriwinkleContainer = Color(0xFFE2E8FF)
 
-val BookmarkCoralDark = Color(0xFFFFB49D)
-val OnBookmarkCoralDark = Color(0xFF5A1B08)
-val BookmarkCoralContainerDark = Color(0xFF79311B)
-val OnBookmarkCoralContainerDark = Color(0xFFFFDBD0)
+val PokachiCoolMist = Color(0xFFF2F4F8)
+val PokachiSlateMuted = Color(0xFF98A0AD)
+val PokachiSlateDim = Color(0xFF666E7C)
+val PokachiGlassBorder = Color(0x1AFFFFFF)
+val PokachiGlassRim = Color(0x30FFFFFF)
+val PokachiSpecularRim = Color(0x66FFFFFF)
 
-// High-Contrast Clean Light Palette
-val PaperBackground = Color(0xFFF7F9FC)
+// Legacy token aliases mapped to Pokachi Silver Glass palette for zero-breakage compatibility
+val ObsidianBackground = PokachiObsidian
+val ObsidianSurface = PokachiCanvasTop
+val ObsidianSurfaceContainer = PokachiSlateGlass
+val ObsidianSurfaceVariant = PokachiDockGlass
+val OnObsidian = PokachiCoolMist
+val OnObsidianMuted = PokachiSlateMuted
+val ObsidianOutline = Color(0xFF343A46)
+
+val FlowCyanDark = PokachiPlatinumSilver
+val OnFlowCyanDark = PokachiOnSilver
+val FlowCyanContainerDark = PokachiSilverContainer
+val OnFlowCyanContainerDark = PokachiOnSilverContainer
+
+val SlateBlueDark = PokachiPeriwinkle
+val OnSlateBlueDark = PokachiOnPeriwinkle
+val SlateBlueContainerDark = PokachiPeriwinkleContainer
+val OnSlateBlueContainerDark = PokachiOnPeriwinkleContainer
+
+val BookmarkCoralDark = Color(0xFFC5CEDE)
+val OnBookmarkCoralDark = Color(0xFF151922)
+val BookmarkCoralContainerDark = Color(0xFF2B313E)
+val OnBookmarkCoralContainerDark = Color(0xFFEAEEF6)
+
+// Cool Editorial Light Mode Companion (consistent monochrome silver-slate, zero gold)
+val PaperBackground = Color(0xFFF6F8FB)
 val PaperSurface = Color(0xFFFFFFFF)
-val PaperSurfaceContainer = Color(0xFFEEF3F9)
-val PaperSurfaceVariant = Color(0xFFDFE6F0)
-val OnPaper = Color(0xFF121821)
-val OnPaperMuted = Color(0xFF455163)
-val PaperOutline = Color(0xFF727F92)
+val PaperSurfaceContainer = Color(0xFFEDF1F6)
+val PaperSurfaceVariant = Color(0xFFE1E6EE)
+val OnPaper = Color(0xFF11141A)
+val OnPaperMuted = Color(0xFF545D6B)
+val PaperOutline = Color(0xFF7D8796)
 
-val FlowCyanLight = Color(0xFF00677C)
+val FlowCyanLight = Color(0xFF2D3442)
 val OnFlowCyanLight = Color(0xFFFFFFFF)
-val FlowCyanContainerLight = Color(0xFFB5EBFF)
-val OnFlowCyanContainerLight = Color(0xFF001F27)
+val FlowCyanContainerLight = Color(0xFFE2E7F0)
+val OnFlowCyanContainerLight = Color(0xFF11151E)
 
-val SlateBlueLight = Color(0xFF4B5D78)
+val SlateBlueLight = Color(0xFF425482)
 val OnSlateBlueLight = Color(0xFFFFFFFF)
-val SlateBlueContainerLight = Color(0xFFD6E3FF)
-val OnSlateBlueContainerLight = Color(0xFF061A31)
+val SlateBlueContainerLight = Color(0xFFDCE4FF)
+val OnSlateBlueContainerLight = Color(0xFF0E1B3B)
 
-val BookmarkCoralLight = Color(0xFF98472F)
+val BookmarkCoralLight = Color(0xFF495366)
 val OnBookmarkCoralLight = Color(0xFFFFFFFF)
-val BookmarkCoralContainerLight = Color(0xFFFFDBD0)
-val OnBookmarkCoralContainerLight = Color(0xFF390C00)
+val BookmarkCoralContainerLight = Color(0xFFE1E6F0)
+val OnBookmarkCoralContainerLight = Color(0xFF141820)
 
 // Semantic ReadingStatus Accent Tones
-val StatusReadingAccent = Color(0xFF58C4DC)
-val StatusCompletedAccent = Color(0xFF4CD6A5)
-val StatusOnHoldAccent = Color(0xFFFFB95C)
-val StatusPlanAccent = Color(0xFF9FB4FF)
+val StatusReadingAccent = PokachiPlatinumSilver
+val StatusCompletedAccent = Color(0xFF7ED6B2)
+val StatusOnHoldAccent = Color(0xFFC7CEDB)
+val StatusPlanAccent = PokachiPeriwinkle
 
-// Editorial Cover Art Gradient Palettes (for placeholder covers & UI previews)
+// Cool Monochrome & Slate Editorial Cover Art Gradient Palettes
 val CoverGradients: List<Pair<Color, Color>> = listOf(
-    Color(0xFF1A3A52) to Color(0xFF0E1D2B),
-    Color(0xFF42213D) to Color(0xFF1A1224),
-    Color(0xFF1D4038) to Color(0xFF0E201E),
-    Color(0xFF4B2E1E) to Color(0xFF1F1412),
-    Color(0xFF282D54) to Color(0xFF121629),
-    Color(0xFF3B234A) to Color(0xFF171122)
+    Color(0xFF2B303A) to Color(0xFF13161C),
+    Color(0xFF2F2B3E) to Color(0xFF15141C),
+    Color(0xFF253430) to Color(0xFF121A19),
+    Color(0xFF2C313C) to Color(0xFF14171D),
+    Color(0xFF272E40) to Color(0xFF12151F),
+    Color(0xFF332D3B) to Color(0xFF15131B)
 )
 

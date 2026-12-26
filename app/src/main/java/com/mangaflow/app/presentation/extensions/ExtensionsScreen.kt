@@ -1,7 +1,11 @@
 package com.mangaflow.app.presentation.extensions
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,20 +29,16 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderSpecial
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,11 +46,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -64,14 +63,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.mangaflow.app.core.common.AppResult
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.component.PokachiGlassSurface
+import com.mangaflow.app.core.designsystem.component.PokachiPillButton
+import com.mangaflow.app.core.designsystem.component.PokachiPillStyle
+import com.mangaflow.app.core.designsystem.component.PokachiSegmentedRow
+import com.mangaflow.app.core.designsystem.theme.PokachiGlassBorder
+import com.mangaflow.app.core.designsystem.theme.PokachiPlatinumSilver
 import com.mangaflow.app.domain.extension.AvailableExtension
 import com.mangaflow.app.domain.extension.ExtensionInstallState
 import com.mangaflow.app.domain.extension.ExtensionRepo
@@ -128,38 +140,55 @@ fun ExtensionsScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("screen_extensions"),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(text = "Extensions") },
+                title = {
+                    Text(
+                        text = "Extensions",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    )
+                },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("extensions_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back"
+                    Box(modifier = Modifier.padding(start = 10.dp)) {
+                        PokachiGlassIconButton(
+                            onClick = onNavigateBack,
+                            icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            size = 34.dp,
+                            modifier = Modifier.testTag("extensions_back_button")
                         )
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = { showManageReposDialog = true },
-                        modifier = Modifier.testTag("extensions_manage_repos_button")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderSpecial,
-                            contentDescription = "Manage extension repositories"
+                        PokachiGlassIconButton(
+                            onClick = onRefresh,
+                            icon = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh extensions",
+                            size = 34.dp,
+                            modifier = Modifier.testTag("extensions_refresh_button")
                         )
-                    }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("extensions_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh extensions"
+                        // Platinum Silver "+ Repo" pill preserving ManageExtensionReposDialog flow & testTag
+                        PokachiPillButton(
+                            text = "Repo",
+                            onClick = { showManageReposDialog = true },
+                            style = PokachiPillStyle.PRIMARY_SILVER,
+                            leadingIcon = Icons.Outlined.Add,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .testTag("extensions_manage_repos_button")
                         )
                     }
                 },
@@ -176,28 +205,40 @@ fun ExtensionsScreen(
                 .padding(innerPadding)
         ) {
             if (uiState.isRefreshing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
 
-            // Global Safe Mode & NSFW Controls
+            // FigCraft 05: 3-Tab Pill Switcher (Installed / Available / Repos)
+            PokachiSegmentedRow(
+                items = listOf(
+                    Triple("Installed (${uiState.installed.size})", selectedTab == 0, "extensions_tab_installed"),
+                    Triple("Available (${uiState.available.size})", selectedTab == 1, "extensions_tab_available"),
+                    Triple("Repos (${uiState.repos.size})", selectedTab == 2, "extensions_tab_repos")
+                ),
+                onSelectIndex = { selectedTab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+
+            // Extension Runtime v1.5.0 • Cloudflare Safe & Global Safe Mode / NSFW Controls
             ExtensionControlsBar(
                 safeModeEnabled = uiState.safeModeEnabled,
                 showNsfw = uiState.showNsfw,
-                repoCount = uiState.repos.size,
                 onToggleSafeMode = onToggleSafeMode,
-                onToggleShowNsfw = onToggleShowNsfw,
-                onOpenRepos = { showManageReposDialog = true }
+                onToggleShowNsfw = onToggleShowNsfw
             )
 
             // Status / Error Banner
             val bannerText = uiState.statusMessage ?: uiState.repoError
             if (!bannerText.isNullOrBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                PokachiGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    accentBorder = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(12.dp))
                         .testTag("extensions_status_banner")
                 ) {
                     Row(
@@ -209,7 +250,7 @@ fun ExtensionsScreen(
                         Text(
                             text = bannerText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(
@@ -226,24 +267,8 @@ fun ExtensionsScreen(
                 }
             }
 
-            // Installed / Available Tabs
-            PrimaryTabRow(selectedTabIndex = selectedTab) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Installed (${uiState.installed.size})") },
-                    modifier = Modifier.testTag("extensions_tab_installed")
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Available (${uiState.available.size})") },
-                    modifier = Modifier.testTag("extensions_tab_available")
-                )
-            }
-
-            if (selectedTab == 0) {
-                InstalledExtensionsTab(
+            when (selectedTab) {
+                0 -> InstalledExtensionsTab(
                     installed = uiState.installed,
                     installStates = uiState.installStates,
                     onRequestTrust = { ext -> pendingTrustExtension = ext.pkgName },
@@ -253,8 +278,8 @@ fun ExtensionsScreen(
                     onInstallUpdate = onInstallExtension,
                     onUninstall = onUninstallExtension
                 )
-            } else {
-                AvailableExtensionsTab(
+
+                1 -> AvailableExtensionsTab(
                     available = uiState.available,
                     installedByPkg = uiState.installed.associateBy { it.pkgName },
                     installStates = uiState.installStates,
@@ -269,6 +294,12 @@ fun ExtensionsScreen(
                     onOpenRepos = { showManageReposDialog = true },
                     onRefresh = onRefresh
                 )
+
+                else -> ExtensionReposTab(
+                    repos = uiState.repos,
+                    onOpenAddRepoDialog = { showManageReposDialog = true },
+                    onRemoveRepo = onRemoveRepo
+                )
             }
         }
     }
@@ -278,90 +309,92 @@ fun ExtensionsScreen(
 private fun ExtensionControlsBar(
     safeModeEnabled: Boolean,
     showNsfw: Boolean,
-    repoCount: Int,
     onToggleSafeMode: (Boolean) -> Unit,
-    onToggleShowNsfw: (Boolean) -> Unit,
-    onOpenRepos: () -> Unit
+    onToggleShowNsfw: (Boolean) -> Unit
 ) {
-    Surface(
-        tonalElevation = 1.dp,
+    PokachiGlassSurface(
+        shape = RoundedCornerShape(16.dp),
+        accentBorder = true,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .padding(horizontal = 16.dp, vertical = 2.dp)
+            .testTag("extensions_runtime_card")
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = if (safeModeEnabled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "v1.5 • CF Safe",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Shield,
-                        contentDescription = null,
-                        tint = if (safeModeEnabled) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(18.dp)
-                    )
                     Text(
-                        text = "Safe Mode",
-                        style = MaterialTheme.typography.labelLarge
+                        text = "Safe",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (safeModeEnabled) Color(0xFF66BB6A) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Switch(
                         checked = safeModeEnabled,
                         onCheckedChange = onToggleSafeMode,
-                        modifier = Modifier.testTag("extensions_safe_mode_switch")
+                        colors = androidx.compose.material3.SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF4CAF50),
+                            checkedBorderColor = Color(0xFF4CAF50)
+                        ),
+                        modifier = Modifier
+                            .scale(0.78f)
+                            .testTag("extensions_safe_mode_switch")
                     )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "NSFW",
-                        style = MaterialTheme.typography.labelLarge
+                        text = "18+",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (showNsfw) Color(0xFFFF7043) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Switch(
                         checked = showNsfw,
                         onCheckedChange = onToggleShowNsfw,
-                        modifier = Modifier.testTag("extensions_nsfw_switch")
+                        colors = androidx.compose.material3.SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFFEF5350),
+                            checkedBorderColor = Color(0xFFEF5350)
+                        ),
+                        modifier = Modifier
+                            .scale(0.78f)
+                            .testTag("extensions_nsfw_switch")
                     )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = if (repoCount == 0) {
-                        "Repositori: 0 (kosong secara default)"
-                    } else {
-                        "Repositori aktif: $repoCount"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                TextButton(
-                    onClick = onOpenRepos,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("extensions_open_repos_text_button")
-                ) {
-                    Text("Kelola Repo")
                 }
             }
         }
@@ -379,6 +412,7 @@ private fun InstalledExtensionsTab(
     onInstallUpdate: (AvailableExtension) -> Unit,
     onUninstall: (String) -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     if (installed.isEmpty()) {
         Column(
             modifier = Modifier
@@ -400,7 +434,7 @@ private fun InstalledExtensionsTab(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Tambahkan URL repositori index.min.json milik Anda di tab Available atau pasang APK ekstensi secara manual.",
+                text = "Tambahkan URL repositori index.min.json milik Anda di tab Repos atau pasang APK ekstensi secara manual.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -409,14 +443,17 @@ private fun InstalledExtensionsTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(installed, key = { it.pkgName }) { ext ->
             val installState = installStates[ext.pkgName] ?: ExtensionInstallState.IDLE
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            var showMoreMenu by androidx.compose.runtime.remember(ext.pkgName) { mutableStateOf(false) }
+
+            PokachiGlassSurface(
+                shape = RoundedCornerShape(22.dp),
+                accentBorder = ext.hasUpdate,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("installed_ext_card_${ext.pkgName}")
@@ -425,29 +462,65 @@ private fun InstalledExtensionsTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        // 48x48dp rounded-square glass icon tile (FigCraft 05 — Extensions)
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isDark) Color(0xFF242830) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .border(
+                                    BorderStroke(1.dp, if (isDark) PokachiGlassBorder else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                                    RoundedCornerShape(14.dp)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = ext.name.take(2).uppercase(),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (isDark) PokachiPlatinumSilver else MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = ext.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${ext.lang.uppercase()} • v${ext.versionName} • ${ext.pkgName}",
+                                text = "${ext.lang.uppercase()} • v${ext.versionName}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                TrustStatusBadge(state = ext.trustState)
+                                if (ext.isNsfw) {
+                                    PokachiGlassBadge(text = "18+", highlighted = false)
+                                }
+                            }
                         }
+
                         if (ext.trustState == ExtensionTrustState.TRUSTED ||
                             ext.trustState == ExtensionTrustState.DISABLED
                         ) {
@@ -457,19 +530,53 @@ private fun InstalledExtensionsTab(
                                 modifier = Modifier.testTag("installed_ext_toggle_${ext.pkgName}")
                             )
                         }
-                    }
 
-                    // Status chip row
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TrustStatusBadge(state = ext.trustState)
-                        if (ext.isNsfw) {
-                            AssistChip(
-                                onClick = {},
-                                label = { Text("18+", style = MaterialTheme.typography.labelSmall) }
+                        Box {
+                            PokachiGlassIconButton(
+                                onClick = { showMoreMenu = true },
+                                icon = Icons.Outlined.MoreVert,
+                                contentDescription = "More options for ${ext.name}",
+                                size = 32.dp,
+                                modifier = Modifier.testTag("installed_ext_more_${ext.pkgName}")
                             )
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false }
+                            ) {
+                                if (ext.trustState == ExtensionTrustState.TRUSTED) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Revoke Trust") },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Security,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onRevokeTrust(ext.pkgName)
+                                        },
+                                        modifier = Modifier.testTag("installed_ext_revoke_${ext.pkgName}")
+                                    )
+                                }
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Uninstall", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Delete,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onUninstall(ext.pkgName)
+                                    },
+                                    modifier = Modifier.testTag("installed_ext_uninstall_button_${ext.pkgName}")
+                                )
+                            }
                         }
                     }
 
@@ -481,62 +588,48 @@ private fun InstalledExtensionsTab(
                         )
                     }
 
-                    // Action buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (ext.trustState == ExtensionTrustState.UNTRUSTED) {
-                            Button(
-                                onClick = { onRequestTrust(ext) },
-                                modifier = Modifier.testTag("installed_ext_trust_button_${ext.pkgName}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Security,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Trust")
-                            }
-                        }
-
-                        if (ext.trustState == ExtensionTrustState.TRUSTED && ext.sources.isNotEmpty()) {
-                            FilledTonalButton(
-                                onClick = { onBrowseSource(ext.sources.first().sourceId) },
-                                modifier = Modifier.testTag("installed_ext_browse_button_${ext.pkgName}")
-                            ) {
-                                Text("Browse")
-                            }
-                        }
-
-                        if (ext.hasUpdate && ext.availableUpdate != null) {
-                            FilledTonalButton(
-                                onClick = { onInstallUpdate(ext.availableUpdate) },
-                                enabled = installState == ExtensionInstallState.IDLE ||
-                                    installState == ExtensionInstallState.ERROR
-                            ) {
-                                Text("Update")
-                            }
-                        }
-
-                        if (ext.trustState == ExtensionTrustState.TRUSTED) {
-                            TextButton(onClick = { onRevokeTrust(ext.pkgName) }) {
-                                Text("Revoke")
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        IconButton(
-                            onClick = { onUninstall(ext.pkgName) },
-                            modifier = Modifier.testTag("installed_ext_uninstall_button_${ext.pkgName}")
+                    // Clean primary action footer: focused strictly on Trust / Browse (Silver) / Update (Periwinkle)
+                    val hasPrimaryActions = ext.trustState == ExtensionTrustState.UNTRUSTED ||
+                        (ext.trustState == ExtensionTrustState.TRUSTED && ext.sources.isNotEmpty()) ||
+                        (ext.hasUpdate && ext.availableUpdate != null)
+                    if (hasPrimaryActions) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Delete,
-                                contentDescription = "Uninstall ${ext.name}"
-                            )
+                            if (ext.trustState == ExtensionTrustState.UNTRUSTED) {
+                                PokachiPillButton(
+                                    text = "Trust",
+                                    onClick = { onRequestTrust(ext) },
+                                    style = PokachiPillStyle.PRIMARY_SILVER,
+                                    leadingIcon = Icons.Outlined.Security,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+                                    modifier = Modifier.testTag("installed_ext_trust_button_${ext.pkgName}")
+                                )
+                            }
+
+                            if (ext.trustState == ExtensionTrustState.TRUSTED && ext.sources.isNotEmpty()) {
+                                PokachiPillButton(
+                                    text = "Browse",
+                                    onClick = { onBrowseSource(ext.sources.first().sourceId) },
+                                    style = PokachiPillStyle.PRIMARY_SILVER,
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 7.dp),
+                                    modifier = Modifier.testTag("installed_ext_browse_button_${ext.pkgName}")
+                                )
+                            }
+
+                            if (ext.hasUpdate && ext.availableUpdate != null) {
+                                PokachiPillButton(
+                                    text = "Update",
+                                    onClick = { onInstallUpdate(ext.availableUpdate) },
+                                    enabled = installState == ExtensionInstallState.IDLE ||
+                                        installState == ExtensionInstallState.ERROR,
+                                    style = PokachiPillStyle.UPDATE_PERIWINKLE,
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+                                    modifier = Modifier.testTag("installed_ext_update_button_${ext.pkgName}")
+                                )
+                            }
                         }
                     }
                 }
@@ -561,6 +654,7 @@ private fun AvailableExtensionsTab(
     onOpenRepos: () -> Unit,
     onRefresh: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     if (reposEmpty) {
         Column(
             modifier = Modifier
@@ -582,19 +676,18 @@ private fun AvailableExtensionsTab(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "MangaFlow bersifat netral dan tidak menyertakan URL repositori pihak ketiga. Tambahkan URL HTTPS index.min.json atau index.pb milik Anda sendiri.",
+                text = "Pokachi bersifat netral dan tidak menyertakan URL repositori pihak ketiga. Tambahkan URL HTTPS index.min.json atau index.pb milik Anda sendiri.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(16.dp))
-            Button(
+            PokachiPillButton(
+                text = "Tambah Repositori",
                 onClick = onOpenRepos,
+                style = PokachiPillStyle.PRIMARY_SILVER,
+                leadingIcon = Icons.Outlined.Add,
                 modifier = Modifier.testTag("extensions_empty_add_repo_button")
-            ) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Tambah Repositori")
-            }
+            )
         }
         return
     }
@@ -606,9 +699,16 @@ private fun AvailableExtensionsTab(
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             placeholder = { Text("Cari ekstensi…") },
             singleLine = true,
+            shape = RoundedCornerShape(20.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = if (isDark) Color(0xD91B1E24) else MaterialTheme.colorScheme.surfaceContainer,
+                unfocusedContainerColor = if (isDark) Color(0xC415181E) else MaterialTheme.colorScheme.surfaceContainer,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = if (isDark) PokachiGlassBorder else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            ),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .testTag("extensions_search_input")
         )
 
@@ -620,17 +720,17 @@ private fun AvailableExtensionsTab(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                PokachiGlassChip(
+                    label = "Semua",
                     selected = selectedLanguage == null,
                     onClick = { onSelectLanguage(null) },
-                    label = { Text("Semua") },
                     modifier = Modifier.testTag("extensions_lang_chip_all")
                 )
                 languages.forEach { lang ->
-                    FilterChip(
+                    PokachiGlassChip(
+                        label = lang.uppercase(),
                         selected = selectedLanguage.equals(lang, ignoreCase = true),
                         onClick = { onSelectLanguage(lang) },
-                        label = { Text(lang.uppercase()) },
                         modifier = Modifier.testTag("extensions_lang_chip_$lang")
                     )
                 }
@@ -663,25 +763,20 @@ private fun AvailableExtensionsTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    FilledTonalButton(
+                    PokachiPillButton(
+                        text = "Muat Ulang",
                         onClick = onRefresh,
+                        style = PokachiPillStyle.SECONDARY_GLASS,
+                        leadingIcon = Icons.Outlined.Refresh,
                         modifier = Modifier.testTag("extensions_empty_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Muat Ulang")
-                    }
+                    )
                 }
             }
             return
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -692,8 +787,8 @@ private fun AvailableExtensionsTab(
                     installState == ExtensionInstallState.VERIFYING ||
                     installState == ExtensionInstallState.INSTALLING
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                PokachiGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("available_ext_card_${ext.pkgName}")
@@ -705,19 +800,34 @@ private fun AvailableExtensionsTab(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AsyncImage(
-                            model = ext.iconUrl,
-                            contentDescription = ext.name,
-                            contentScale = ContentScale.Crop,
+                        Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                        )
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isDark) Color(0xFF242830) else MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!ext.iconUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ext.iconUrl,
+                                    contentDescription = ext.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = ext.name.take(2).uppercase(),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (isDark) PokachiPlatinumSilver else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = ext.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -734,27 +844,127 @@ private fun AvailableExtensionsTab(
                                 strokeWidth = 2.5.dp
                             )
                         } else {
+                            val isUpdate = installed != null && ext.versionCode > installed.versionCode
                             val label = when {
                                 installed == null -> "Install"
-                                ext.versionCode > installed.versionCode -> "Update"
+                                isUpdate -> "Update"
                                 else -> "Installed"
                             }
-                            FilledTonalButton(
+                            PokachiPillButton(
+                                text = label,
                                 onClick = { onInstall(ext) },
-                                enabled = installed == null || ext.versionCode > installed.versionCode,
+                                enabled = installed == null || isUpdate,
+                                style = when {
+                                    isUpdate -> PokachiPillStyle.UPDATE_PERIWINKLE
+                                    installed == null -> PokachiPillStyle.PRIMARY_SILVER
+                                    else -> PokachiPillStyle.SECONDARY_GLASS
+                                },
+                                leadingIcon = if (installed == null) Icons.Outlined.Download else null,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
                                 modifier = Modifier.testTag("available_ext_install_${ext.pkgName}")
-                            ) {
-                                if (installed == null) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                }
-                                Text(label)
-                            }
+                            )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtensionReposTab(
+    repos: List<ExtensionRepo>,
+    onOpenAddRepoDialog: () -> Unit,
+    onRemoveRepo: (baseUrl: String) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("extensions_repos_tab_list")
+    ) {
+        if (repos.isEmpty()) {
+            item {
+                PokachiGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderSpecial,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "Belum ada repositori aktif",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Tambahkan URL HTTPS index.min.json atau index.pb melalui tombol + Repo di kanan atas.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        PokachiPillButton(
+                            text = "Add Repository",
+                            onClick = onOpenAddRepoDialog,
+                            style = PokachiPillStyle.PRIMARY_SILVER,
+                            leadingIcon = Icons.Outlined.Add,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+                            modifier = Modifier.testTag("repos_tab_add_repo_button")
+                        )
+                    }
+                }
+            }
+        } else {
+            items(repos, key = { it.baseUrl }) { repo ->
+                PokachiGlassSurface(
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("repo_tab_card_${repo.baseUrl}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = repo.name.ifBlank { "Custom Repository" },
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = repo.baseUrl,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        PokachiGlassIconButton(
+                            onClick = { onRemoveRepo(repo.baseUrl) },
+                            icon = Icons.Outlined.Delete,
+                            contentDescription = "Remove repository",
+                            size = 34.dp,
+                            modifier = Modifier.testTag("repo_tab_remove_${repo.baseUrl}")
+                        )
                     }
                 }
             }

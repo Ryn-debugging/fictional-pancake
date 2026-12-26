@@ -31,6 +31,12 @@ interface MangaSourceConnector {
         sourceChapterKey: String,
         config: SourceConfiguration
     ): AppResult<List<CatalogPage>>
+
+    /**
+     * Returns native genre/tag & status filter metadata supported by this source, or [SourceFilterMetadata.EMPTY].
+     */
+    suspend fun getFilterMetadata(config: SourceConfiguration): SourceFilterMetadata =
+        SourceFilterMetadata.EMPTY
 }
 
 /**
@@ -85,4 +91,10 @@ interface MangaSourceEngine {
         sourceId: String,
         sourceChapterKey: String
     ): AppResult<List<CatalogPage>>
+
+    /**
+     * Returns native genre/status filter metadata for [sourceId], or [SourceFilterMetadata.EMPTY] if unsupported.
+     */
+    suspend fun getSourceFilterMetadata(sourceId: String): SourceFilterMetadata =
+        SourceFilterMetadata.EMPTY
 }

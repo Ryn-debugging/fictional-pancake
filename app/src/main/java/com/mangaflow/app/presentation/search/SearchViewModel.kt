@@ -89,6 +89,9 @@ data class SearchUiState(
     val selectedStatus: ReadingStatus? = null,
     val onlyFavorites: Boolean = false,
     val sortOption: LibrarySortOption = LibrarySortOption.TITLE,
+    val includedGenres: Set<String> = emptySet(),
+    val excludedGenres: Set<String> = emptySet(),
+    val selectedStatusName: String? = null,
     val localMatches: List<MangaItem> = emptyList(),
     val remoteHits: List<RemoteSearchHit> = emptyList(),
     val isSearchingRemote: Boolean = false,
@@ -100,11 +103,14 @@ data class SearchUiState(
     val totalLibraryCount: Int = 0,
     val addingKeys: Set<String> = emptySet(),
     val actionMessage: String? = null
-)
+) {
+    val activeGenreFilterCount: Int
+        get() = includedGenres.size + excludedGenres.size + if (!selectedStatusName.isNullOrBlank()) 1 else 0
+}
 
 /**
  * Reactive ViewModel orchestrating unified local Room search, connected remote catalog search,
- * source/category/status/favorites filtering, deterministic sorting, persistent search history,
+ * source/category/status/favorites/genre filtering, deterministic sorting, persistent search history,
  * practical query suggestions, and one-tap library addition.
  */
 class SearchViewModel(
@@ -120,7 +126,10 @@ class SearchViewModel(
         val selectedCategoryName: String? = null,
         val selectedStatus: ReadingStatus? = null,
         val onlyFavorites: Boolean = false,
-        val sortOption: LibrarySortOption = LibrarySortOption.TITLE
+        val sortOption: LibrarySortOption = LibrarySortOption.TITLE,
+        val includedGenres: Set<String> = emptySet(),
+        val excludedGenres: Set<String> = emptySet(),
+        val selectedStatusName: String? = null
     )
 
     private data class RemoteSearchSnapshot(
@@ -206,6 +215,10 @@ class SearchViewModel(
                 val criteria = core.criteria
                 val normalizedQuery = criteria.query.trim().lowercase()
 
+                val includedLower = criteria.includedGenres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+                val excludedLower = criteria.excludedGenres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+                val statusNameLower = criteria.selectedStatusName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
                 val filteredLocal = libraryItems
                     .filter { manga ->
                         val matchesQuery = normalizedQuery.isEmpty() ||
@@ -222,7 +235,18 @@ class SearchViewModel(
                         val matchesStatus = criteria.selectedStatus == null ||
                             manga.status == criteria.selectedStatus
                         val matchesFav = !criteria.onlyFavorites || manga.isFavorite
-                        matchesQuery && matchesSource && matchesCategory && matchesStatus && matchesFav
+                        val mangaTags = (manga.categories + listOfNotNull(manga.formatLabel))
+                            .map { it.trim().lowercase() }
+                            .toSet()
+                        val matchesIncluded = includedLower.isEmpty() ||
+                            includedLower.all { req -> mangaTags.any { it.contains(req) || req.contains(it) } }
+                        val matchesExcluded = excludedLower.isEmpty() ||
+                            mangaTags.none { tag -> excludedLower.any { ex -> tag.contains(ex) || ex.contains(tag) } }
+                        val matchesStatusName = statusNameLower == null ||
+                            manga.status.displayName.lowercase().contains(statusNameLower) ||
+                            (statusNameLower == "ongoing" && manga.status == ReadingStatus.READING)
+                        matchesQuery && matchesSource && matchesCategory && matchesStatus &&
+                            matchesFav && matchesIncluded && matchesExcluded && matchesStatusName
                     }
                     .sortedWith(MangaSortComparator.forOption(criteria.sortOption))
 
@@ -303,6 +327,9 @@ class SearchViewModel(
                         selectedStatus = criteria.selectedStatus,
                         onlyFavorites = criteria.onlyFavorites,
                         sortOption = criteria.sortOption,
+                        includedGenres = criteria.includedGenres,
+                        excludedGenres = criteria.excludedGenres,
+                        selectedStatusName = criteria.selectedStatusName,
                         localMatches = filteredLocal,
                         remoteHits = filteredRemote,
                         isSearchingRemote = remote.isSearching,
@@ -415,6 +442,33 @@ class SearchViewModel(
 
     fun selectSortOption(option: LibrarySortOption) {
         filterCriteria.update { it.copy(sortOption = option) }
+    }
+
+    /**
+     * Single-batch genre & status filter update: applies all selected draft filters at once
+     * and triggers at most one remote search when a query or active genre filter is present.
+     */
+    fun applyGenreFilters(
+        includedGenres: Set<String>,
+        excludedGenres: Set<String>,
+        statusName: String?
+    ) {
+        val cleanedStatus = statusName?.trim()?.takeIf { it.isNotEmpty() }
+        filterCriteria.update {
+            it.copy(
+                includedGenres = includedGenres,
+                excludedGenres = excludedGenres,
+                selectedStatusName = cleanedStatus
+            )
+        }
+        val q = filterCriteria.value.query.trim()
+        val hasGenreFilters = includedGenres.isNotEmpty() || excludedGenres.isNotEmpty() || cleanedStatus != null
+        if (q.isNotEmpty() || hasGenreFilters) {
+            scheduleRemoteSearch(q, debounceMs = 0L)
+        } else {
+            remoteSearchJob?.cancel()
+            remoteSnapshot.value = RemoteSearchSnapshot()
+        }
     }
 
     fun resetAllFilters() {
@@ -550,7 +604,10 @@ class SearchViewModel(
             val query = SourceSearchQuery(
                 query = rawQuery,
                 categories = criteria.selectedCategoryName?.let { setOf(it) } ?: emptySet(),
-                statusFilter = criteria.selectedStatus
+                statusFilter = criteria.selectedStatus,
+                includedGenres = criteria.includedGenres,
+                excludedGenres = criteria.excludedGenres,
+                statusFilterName = criteria.selectedStatusName
             )
 
             val hits = mutableListOf<RemoteSearchHit>()

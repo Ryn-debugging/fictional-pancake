@@ -188,4 +188,45 @@ object MangaFlowPreviewData {
             lastReadRelativeTime = "3 days ago"
         )
     )
+
+    val sampleStatisticsSummary: com.mangaflow.app.domain.model.ReadingStatisticsSummary =
+        com.mangaflow.app.domain.model.ReadingStatisticsSummary(
+            totalLibraryManga = sampleMangaList.size,
+            totalChaptersInLibrary = sampleMangaList.sumOf { it.totalChapters },
+            libraryChaptersCompleted = sampleMangaList.sumOf { it.readChapters },
+            overallCompletionPercent = 54,
+            favoritesCount = sampleMangaList.count { it.isFavorite },
+            statusCounts = ReadingStatus.entries.associateWith { status ->
+                sampleMangaList.count { it.status == status }
+            },
+            sourceBreakdown = listOf(
+                com.mangaflow.app.domain.model.SourceLibraryCount(
+                    sourceId = "LOCAL",
+                    sourceName = "Local Storage",
+                    titleCount = sampleMangaList.size,
+                    readChaptersCount = sampleMangaList.sumOf { it.readChapters }
+                )
+            ),
+            sourceCountsMap = mapOf("LOCAL" to sampleMangaList.size),
+            totalChaptersCompleted = sampleMangaList.sumOf { it.readChapters },
+            totalChaptersInProgress = 2,
+            totalPagesRead = 840,
+            recent7DaysChaptersRead = 5,
+            recent7DaysCompletedChapters = 3,
+            recent7DaysPagesRead = 118,
+            activeReadingDays7d = 4,
+            activeReadingDaysAllTime = 12,
+            dailyActivity = listOf(
+                com.mangaflow.app.domain.model.DailyReadingBucket("Mon", 1, 24),
+                com.mangaflow.app.domain.model.DailyReadingBucket("Tue", 0, 0),
+                com.mangaflow.app.domain.model.DailyReadingBucket("Wed", 2, 46),
+                com.mangaflow.app.domain.model.DailyReadingBucket("Thu", 0, 0),
+                com.mangaflow.app.domain.model.DailyReadingBucket("Fri", 1, 20),
+                com.mangaflow.app.domain.model.DailyReadingBucket("Sat", 0, 0),
+                com.mangaflow.app.domain.model.DailyReadingBucket("Sun", 1, 28)
+            ),
+            recentHistory = sampleHistory,
+            completedDownloadsCount = 2,
+            downloadedBytes = 14_200_000L
+        )
 }

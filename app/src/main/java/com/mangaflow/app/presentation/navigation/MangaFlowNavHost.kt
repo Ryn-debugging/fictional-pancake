@@ -66,10 +66,13 @@ fun MangaFlowNavHost(
     onUpdateReaderPreferences: (ReaderPreferences) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {},
+    isShowcaseSupported: Boolean = com.mangaflow.app.BuildConfig.DEBUG,
     tabTransitionDelayMillis: Long = NavigationTransitions.DEFAULT_TAB_SETTLE_DELAY_MS
 ) {
     val context = LocalContext.current
     val hasAppContainer = context.applicationContext is MangaFlowApplication
+    // Strictly disabled in release builds (BuildConfig.DEBUG == false); never leaks dummy data.
+    val effectivePreviewShowcase = isShowcaseSupported && isPreviewShowcaseEnabled
 
     // Skip brief loading delay only on initial cold-start render of Home; enable on every tab switch.
     val lastTopLevelRef = remember { arrayOf<TopLevelDestination?>(null) }
@@ -111,7 +114,7 @@ fun MangaFlowNavHost(
                 enableBriefLoading = hasSwitchedTab,
                 delayMillis = tabTransitionDelayMillis
             ) {
-                val dbLoadState = if (hasAppContainer) {
+                val dbLoadState = if (hasAppContainer && !effectivePreviewShowcase) {
                     val vm: HomeViewModel = viewModel(factory = AppViewModelProvider.Factory)
                     val state by vm.uiState.collectAsStateWithLifecycle()
                     state
@@ -119,9 +122,7 @@ fun MangaFlowNavHost(
                     UiLoadState.Success(HomeDashboardData())
                 }
 
-                val effectiveState = if (isPreviewShowcaseEnabled &&
-                    (dbLoadState as? UiLoadState.Success)?.data?.isEmpty == true
-                ) {
+                val effectiveState = if (effectivePreviewShowcase) {
                     UiLoadState.Success(previewHomeData)
                 } else {
                     dbLoadState
@@ -129,7 +130,7 @@ fun MangaFlowNavHost(
 
                 HomeScreen(
                     loadState = effectiveState,
-                    isPreviewShowcase = isPreviewShowcaseEnabled,
+                    isPreviewShowcase = effectivePreviewShowcase,
                     onOpenLibrary = {
                         appState.navigateToTopLevelDestination(TopLevelDestination.LIBRARY)
                     },
@@ -148,7 +149,7 @@ fun MangaFlowNavHost(
                 enableBriefLoading = true,
                 delayMillis = tabTransitionDelayMillis
             ) {
-                val libraryVm = if (hasAppContainer) {
+                val libraryVm = if (hasAppContainer && !effectivePreviewShowcase) {
                     viewModel<LibraryViewModel>(factory = AppViewModelProvider.Factory)
                 } else {
                     null
@@ -184,9 +185,7 @@ fun MangaFlowNavHost(
                     LibraryActionStatus.Idle
                 }
 
-                val effectiveState = if (isPreviewShowcaseEnabled &&
-                    (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
-                ) {
+                val effectiveState = if (effectivePreviewShowcase) {
                     UiLoadState.Success(MangaFlowPreviewData.sampleMangaList)
                 } else {
                     dbLoadState
@@ -229,13 +228,27 @@ fun MangaFlowNavHost(
                 enableBriefLoading = true,
                 delayMillis = tabTransitionDelayMillis
             ) {
-                val searchVm = if (hasAppContainer) {
+                val searchVm = if (hasAppContainer && !effectivePreviewShowcase) {
                     viewModel<SearchViewModel>(factory = AppViewModelProvider.Factory)
                 } else {
                     null
                 }
 
-                if (searchVm != null && !isPreviewShowcaseEnabled) {
+                val pendingGenre = appState.pendingSearchGenre
+                androidx.compose.runtime.LaunchedEffect(pendingGenre, searchVm) {
+                    if (!pendingGenre.isNullOrBlank()) {
+                        val consumed = appState.consumePendingSearchGenre()
+                        if (!consumed.isNullOrBlank()) {
+                            searchVm?.applyGenreFilters(
+                                includedGenres = setOf(consumed),
+                                excludedGenres = emptySet(),
+                                statusName = null
+                            )
+                        }
+                    }
+                }
+
+                if (searchVm != null && !effectivePreviewShowcase) {
                     val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
                     SearchScreen(
                         searchUiState = searchUiState,
@@ -251,6 +264,7 @@ fun MangaFlowNavHost(
                         onToggleFavoritesFilter = searchVm::toggleFavoritesFilter,
                         onClearStatusAndFavorites = searchVm::clearStatusAndFavorites,
                         onSelectSortOption = searchVm::selectSortOption,
+                        onApplyGenreFilters = searchVm::applyGenreFilters,
                         onResetAllFilters = searchVm::resetAllFilters,
                         onAddRemoteToLibrary = { sId, sKey ->
                             searchVm.addRemoteMangaToLibrary(sId, sKey)
@@ -266,50 +280,8 @@ fun MangaFlowNavHost(
                         onDismissActionMessage = searchVm::dismissActionMessage,
                         onOpenMangaDetail = appState::navigateToMangaDetail
                     )
-                } else if (searchVm != null) {
-                    val searchUiState by searchVm.uiState.collectAsStateWithLifecycle()
-                    val isEmptyDb = (searchUiState as? UiLoadState.Success)?.data?.totalLibraryCount == 0
-                    if (isEmptyDb) {
-                        SearchScreen(
-                            loadState = UiLoadState.Success(MangaFlowPreviewData.sampleMangaList),
-                            onOpenSourceManager = appState::navigateToSourceManager,
-                            onBrowseSource = appState::navigateToSourceCatalog,
-                            onOpenInAppBrowser = appState::navigateToInAppBrowser,
-                            onOpenMangaDetail = appState::navigateToMangaDetail
-                        )
-                    } else {
-                        SearchScreen(
-                            searchUiState = searchUiState,
-                            onQueryChange = searchVm::onQueryChanged,
-                            onSubmitSearch = { searchVm.submitSearch() },
-                            onSelectRecentQuery = searchVm::selectRecentQuery,
-                            onRemoveHistoryQuery = searchVm::removeHistoryQuery,
-                            onClearHistory = searchVm::clearSearchHistory,
-                            onSelectSuggestion = searchVm::selectSuggestion,
-                            onSelectSourceFilter = searchVm::selectSourceFilter,
-                            onSelectCategoryFilter = searchVm::selectCategoryFilter,
-                            onSelectStatusFilter = searchVm::selectStatusFilter,
-                            onToggleFavoritesFilter = searchVm::toggleFavoritesFilter,
-                            onClearStatusAndFavorites = searchVm::clearStatusAndFavorites,
-                            onSelectSortOption = searchVm::selectSortOption,
-                            onResetAllFilters = searchVm::resetAllFilters,
-                            onAddRemoteToLibrary = { sId, sKey ->
-                                searchVm.addRemoteMangaToLibrary(sId, sKey)
-                            },
-                            onOpenRemoteMangaDetail = { sId, sKey ->
-                                searchVm.openRemoteMangaDetail(sId, sKey) { mangaId ->
-                                    appState.navigateToMangaDetail(mangaId)
-                                }
-                            },
-                            onOpenSourceManager = appState::navigateToSourceManager,
-                            onBrowseSource = appState::navigateToSourceCatalog,
-                            onOpenInAppBrowser = appState::navigateToInAppBrowser,
-                            onDismissActionMessage = searchVm::dismissActionMessage,
-                            onOpenMangaDetail = appState::navigateToMangaDetail
-                        )
-                    }
                 } else {
-                    val previewCatalog = if (isPreviewShowcaseEnabled) {
+                    val previewCatalog = if (effectivePreviewShowcase) {
                         MangaFlowPreviewData.sampleMangaList
                     } else {
                         emptyList()
@@ -342,7 +314,6 @@ fun MangaFlowNavHost(
                 } else {
                     SettingsActionUiState()
                 }
-
                 SettingsScreen(
                     currentThemeMode = currentThemeMode,
                     onSelectThemeMode = onSelectThemeMode,
@@ -351,8 +322,9 @@ fun MangaFlowNavHost(
                     onSelectReadingDirection = onSelectReadingDirection,
                     onSelectReaderBackground = onSelectReaderBackground,
                     onUpdateReaderPreferences = onUpdateReaderPreferences,
-                    isPreviewShowcaseEnabled = isPreviewShowcaseEnabled,
+                    isPreviewShowcaseEnabled = effectivePreviewShowcase,
                     onTogglePreviewShowcase = onTogglePreviewShowcase,
+                    showPreviewShowcaseOption = isShowcaseSupported,
                     onOpenSourceManager = appState::navigateToSourceManager,
                     onOpenExtensions = appState::navigateToExtensions,
                     onOpenDownloads = appState::navigateToDownloads,
@@ -519,7 +491,11 @@ fun MangaFlowNavHost(
                     catalogVm?.quickAddToLibrary(summary)
                 },
                 onDismissNotice = { catalogVm?.dismissNotice() },
-                onOpenInAppBrowser = appState::navigateToInAppBrowser
+                onOpenInAppBrowser = appState::navigateToInAppBrowser,
+                onApplyFilters = { inc, exc, status ->
+                    catalogVm?.applyFilters(inc, exc, status)
+                },
+                onClearFilters = { catalogVm?.clearFilters() }
             )
         }
 
@@ -561,16 +537,18 @@ fun MangaFlowNavHost(
         }
 
         composable<StatisticsRoute> {
-            val statsVm = if (hasAppContainer) {
+            val statsVm = if (hasAppContainer && !effectivePreviewShowcase) {
                 viewModel<StatisticsViewModel>(factory = AppViewModelProvider.Factory)
             } else {
                 null
             }
-            val loadState = if (statsVm != null) {
-                val observed by statsVm.uiState.collectAsStateWithLifecycle()
-                observed
-            } else {
-                UiLoadState.Success(ReadingStatisticsSummary())
+            val loadState = when {
+                effectivePreviewShowcase -> UiLoadState.Success(MangaFlowPreviewData.sampleStatisticsSummary)
+                statsVm != null -> {
+                    val observed by statsVm.uiState.collectAsStateWithLifecycle()
+                    observed
+                }
+                else -> UiLoadState.Success(ReadingStatisticsSummary())
             }
 
             StatisticsScreen(
@@ -582,7 +560,7 @@ fun MangaFlowNavHost(
         }
 
         composable<HistoryRoute> {
-            val historyVm = if (hasAppContainer) {
+            val historyVm = if (hasAppContainer && !effectivePreviewShowcase) {
                 viewModel<HistoryViewModel>(factory = AppViewModelProvider.Factory)
             } else {
                 null
@@ -594,9 +572,7 @@ fun MangaFlowNavHost(
                 UiLoadState.Success(emptyList())
             }
 
-            val effectiveState = if (isPreviewShowcaseEnabled &&
-                (dbLoadState as? UiLoadState.Success)?.data?.isEmpty() == true
-            ) {
+            val effectiveState = if (effectivePreviewShowcase) {
                 UiLoadState.Success(MangaFlowPreviewData.sampleHistory)
             } else {
                 dbLoadState
@@ -615,7 +591,7 @@ fun MangaFlowNavHost(
 
         composable<MangaDetailRoute> { backStackEntry ->
             val route = backStackEntry.toRoute<MangaDetailRoute>()
-            val detailVm = if (hasAppContainer) {
+            val detailVm = if (hasAppContainer && !effectivePreviewShowcase) {
                 viewModel<MangaDetailViewModel>(factory = AppViewModelProvider.Factory)
             } else {
                 null
@@ -636,6 +612,7 @@ fun MangaFlowNavHost(
             MangaDetailScreen(
                 mangaId = route.mangaId,
                 loadState = dbDetailState,
+                onGenreClick = appState::navigateToSearchWithGenre,
                 onToggleFavorite = if (detailVm != null && dbDetailState is UiLoadState.Success) {
                     { fav -> detailVm.setFavorite(route.mangaId, fav) }
                 } else {
@@ -776,7 +753,7 @@ fun MangaFlowNavHost(
             } else {
                 null
             }
-            val dbReaderState = if (readerVm != null && !isPreviewShowcaseEnabled) {
+            val dbReaderState = if (readerVm != null && !effectivePreviewShowcase) {
                 val flow = remember(readerVm, route.mangaId, route.chapterId) {
                     readerVm.observeSession(route.mangaId, route.chapterId)
                 }

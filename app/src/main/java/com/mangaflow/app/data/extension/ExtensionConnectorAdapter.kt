@@ -105,22 +105,65 @@ class ExtensionConnectorAdapter(
         }
     }
 
+    override suspend fun getFilterMetadata(
+        config: SourceConfiguration
+    ): com.mangaflow.app.domain.source.SourceFilterMetadata {
+        val result = executeIsolated(config.timeoutMillis) {
+            extractFilterMetadata(catalogueSource.getFilterList())
+        }
+        return (result as? AppResult.Success)?.data
+            ?: com.mangaflow.app.domain.source.SourceFilterMetadata.EMPTY
+    }
+
     override suspend fun searchManga(
         query: SourceSearchQuery,
         config: SourceConfiguration
     ): AppResult<CatalogSearchPage> = executeIsolated(config.timeoutMillis) {
         val trimmed = query.query.trim()
+        var usedClientSideFallback = false
+
         val pageResult = when {
-            trimmed.isNotEmpty() -> catalogueSource.getSearchManga(
-                page = query.page,
-                query = trimmed,
-                filters = catalogueSource.getFilterList()
-            )
+            trimmed.isNotEmpty() || query.hasActiveFilters -> {
+                val filters = catalogueSource.getFilterList()
+                val appliedAnyNativeFilter = if (query.hasActiveFilters) {
+                    runCatching { applyQueryToFilterList(filters, query) }.getOrDefault(false)
+                } else {
+                    false
+                }
+                if (query.hasActiveFilters && !appliedAnyNativeFilter) {
+                    usedClientSideFallback = true
+                }
+                try {
+                    catalogueSource.getSearchManga(
+                        page = query.page,
+                        query = trimmed,
+                        filters = filters
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (oom: OutOfMemoryError) {
+                    throw oom
+                } catch (t: Throwable) {
+                    if (!query.hasActiveFilters) throw t
+                    usedClientSideFallback = true
+                    if (trimmed.isNotEmpty()) {
+                        catalogueSource.getSearchManga(
+                            page = query.page,
+                            query = trimmed,
+                            filters = catalogueSource.getFilterList()
+                        )
+                    } else if (query.sortBy == SourceBrowseSort.LATEST && catalogueSource.supportsLatest) {
+                        catalogueSource.getLatestUpdates(query.page)
+                    } else {
+                        catalogueSource.getPopularManga(query.page)
+                    }
+                }
+            }
             query.sortBy == SourceBrowseSort.LATEST && catalogueSource.supportsLatest ->
                 catalogueSource.getLatestUpdates(query.page)
             else -> catalogueSource.getPopularManga(query.page)
         }
-        val items = pageResult.mangas.map { manga ->
+        val rawItems = pageResult.mangas.map { manga ->
             val key = manga.url.ifBlank { manga.title }
             CatalogMangaSummary(
                 identity = SourceMangaIdentity.of(metadata.sourceId, key),
@@ -132,11 +175,169 @@ class ExtensionConnectorAdapter(
                 statusLabel = mapStatusLabel(manga.status)
             )
         }
+        val items = if (usedClientSideFallback && query.hasActiveFilters) {
+            filterSummariesClientSide(rawItems, query)
+        } else {
+            rawItems
+        }
         CatalogSearchPage(
             items = items,
             page = query.page,
             hasNextPage = pageResult.hasNextPage
         )
+    }
+
+    private fun extractFilterMetadata(
+        filterList: eu.kanade.tachiyomi.source.model.FilterList
+    ): com.mangaflow.app.domain.source.SourceFilterMetadata {
+        val genres = mutableListOf<com.mangaflow.app.domain.source.GenreOption>()
+        val statuses = mutableListOf<com.mangaflow.app.domain.source.StatusOption>()
+        val seenGenres = HashSet<String>()
+        val seenStatuses = HashSet<String>()
+        var supportsExclude = false
+
+        for (filter in filterList) {
+            when (filter) {
+                is eu.kanade.tachiyomi.source.model.Filter.Group<*> -> {
+                    val groupName = filter.name.lowercase()
+                    val isStatusGroup = groupName.contains("status")
+                    for (child in filter.state) {
+                        when (child) {
+                            is eu.kanade.tachiyomi.source.model.Filter.TriState -> {
+                                val label = child.name.trim()
+                                if (label.isNotEmpty() && seenGenres.add(label.lowercase())) {
+                                    supportsExclude = true
+                                    genres += com.mangaflow.app.domain.source.GenreOption(
+                                        id = label,
+                                        name = label,
+                                        supportsExclude = true
+                                    )
+                                }
+                            }
+                            is eu.kanade.tachiyomi.source.model.Filter.CheckBox -> {
+                                val label = child.name.trim()
+                                if (label.isEmpty()) continue
+                                if (isStatusGroup) {
+                                    if (seenStatuses.add(label.lowercase())) {
+                                        statuses += com.mangaflow.app.domain.source.StatusOption(
+                                            id = label.lowercase(),
+                                            name = label
+                                        )
+                                    }
+                                } else if (seenGenres.add(label.lowercase())) {
+                                    genres += com.mangaflow.app.domain.source.GenreOption(
+                                        id = label,
+                                        name = label,
+                                        supportsExclude = false
+                                    )
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                is eu.kanade.tachiyomi.source.model.Filter.Select<*> -> {
+                    if (filter.name.contains("status", ignoreCase = true)) {
+                        filter.values.forEachIndexed { idx, value ->
+                            val label = value?.toString()?.trim().orEmpty()
+                            if (idx > 0 && label.isNotEmpty() && !label.equals("all", ignoreCase = true) &&
+                                seenStatuses.add(label.lowercase())
+                            ) {
+                                statuses += com.mangaflow.app.domain.source.StatusOption(
+                                    id = label.lowercase(),
+                                    name = label
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return com.mangaflow.app.domain.source.SourceFilterMetadata(
+            genres = genres,
+            statuses = statuses,
+            supportsGenreExclude = supportsExclude
+        )
+    }
+
+    private fun applyQueryToFilterList(
+        filterList: eu.kanade.tachiyomi.source.model.FilterList,
+        query: SourceSearchQuery
+    ): Boolean {
+        val included = query.includedGenres.map { it.trim().lowercase() }.toSet()
+        val excluded = query.excludedGenres.map { it.trim().lowercase() }.toSet()
+        val targetStatus = query.statusFilterName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        var matchedAny = false
+
+        for (filter in filterList) {
+            when (filter) {
+                is eu.kanade.tachiyomi.source.model.Filter.Group<*> -> {
+                    val isStatusGroup = filter.name.contains("status", ignoreCase = true)
+                    for (child in filter.state) {
+                        when (child) {
+                            is eu.kanade.tachiyomi.source.model.Filter.TriState -> {
+                                val key = child.name.trim().lowercase()
+                                when {
+                                    key in included -> {
+                                        child.state = eu.kanade.tachiyomi.source.model.Filter.TriState.STATE_INCLUDE
+                                        matchedAny = true
+                                    }
+                                    key in excluded -> {
+                                        child.state = eu.kanade.tachiyomi.source.model.Filter.TriState.STATE_EXCLUDE
+                                        matchedAny = true
+                                    }
+                                }
+                            }
+                            is eu.kanade.tachiyomi.source.model.Filter.CheckBox -> {
+                                val key = child.name.trim().lowercase()
+                                if (isStatusGroup && targetStatus != null && key == targetStatus) {
+                                    child.state = true
+                                    matchedAny = true
+                                } else if (!isStatusGroup && key in included) {
+                                    child.state = true
+                                    matchedAny = true
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+                is eu.kanade.tachiyomi.source.model.Filter.Select<*> -> {
+                    if (targetStatus != null && filter.name.contains("status", ignoreCase = true)) {
+                        val matchIdx = filter.values.indexOfFirst { value ->
+                            value?.toString()?.trim()?.lowercase() == targetStatus
+                        }
+                        if (matchIdx >= 0) {
+                            filter.state = matchIdx
+                            matchedAny = true
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return matchedAny
+    }
+
+    private fun filterSummariesClientSide(
+        items: List<CatalogMangaSummary>,
+        query: SourceSearchQuery
+    ): List<CatalogMangaSummary> {
+        val included = query.includedGenres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val excluded = query.excludedGenres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val statusNeedle = query.statusFilterName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        return items.filter { item ->
+            val itemGenres = item.genres.map { it.trim().lowercase() }.toSet()
+            val matchesIncluded = included.isEmpty() ||
+                (itemGenres.isNotEmpty() && included.all { req -> itemGenres.any { it.contains(req) || req.contains(it) } })
+            val matchesExcluded = excluded.isEmpty() ||
+                itemGenres.none { g -> excluded.any { ex -> g.contains(ex) || ex.contains(g) } }
+            val matchesStatus = statusNeedle == null ||
+                item.statusLabel.isNullOrBlank() ||
+                item.statusLabel.lowercase().contains(statusNeedle)
+            matchesIncluded && matchesExcluded && matchesStatus
+        }
     }
 
     override suspend fun getMangaDetails(

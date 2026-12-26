@@ -3,7 +3,10 @@ package com.mangaflow.app.presentation.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,28 +19,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,16 +52,31 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mangaflow.app.BuildConfig
 import com.mangaflow.app.R
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassSurface
+import com.mangaflow.app.core.designsystem.component.PokachiPillButton
+import com.mangaflow.app.core.designsystem.component.PokachiPillStyle
+import com.mangaflow.app.core.designsystem.component.PokachiSegmentedRow
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
 import com.mangaflow.app.core.util.formatStorageBytes
 import com.mangaflow.app.domain.model.ReaderBackground
@@ -62,12 +84,6 @@ import com.mangaflow.app.domain.model.ReaderMode
 import com.mangaflow.app.domain.model.ReaderPreferences
 import com.mangaflow.app.domain.model.ReaderScaleType
 import com.mangaflow.app.domain.model.ReadingDirection
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.remember
 import com.mangaflow.app.domain.model.ThemeMode
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -83,6 +99,7 @@ fun SettingsScreen(
     onUpdateReaderPreferences: (ReaderPreferences) -> Unit = {},
     isPreviewShowcaseEnabled: Boolean = false,
     onTogglePreviewShowcase: (Boolean) -> Unit = {},
+    showPreviewShowcaseOption: Boolean = BuildConfig.DEBUG,
     onOpenSourceManager: (() -> Unit)? = null,
     onOpenExtensions: (() -> Unit)? = null,
     onOpenDownloads: (() -> Unit)? = null,
@@ -132,7 +149,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { onCancelRestoreBackup?.invoke() },
             modifier = Modifier.testTag("settings_restore_confirm_dialog"),
-            title = { Text(text = "Restore MangaFlow Backup?") },
+            title = { Text(text = "Restore Pokachi Backup?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -166,6 +183,35 @@ fun SettingsScreen(
         )
     }
 
+    var showVersionInfoDialog by remember { mutableStateOf(false) }
+
+    if (showVersionInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showVersionInfoDialog = false },
+            modifier = Modifier.testTag("settings_version_info_dialog"),
+            title = { Text(text = "Pokachi v${BuildConfig.VERSION_NAME}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Dark Grey & Silver Frosted Glass redesign with native Genre & Tags filtering, 3-tab Extensions manager, and Floating Frosted Glass Reader HUD.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Offline-first • Room persistence • Mihon/Tachiyomi extension compatible",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVersionInfoDialog = false }) {
+                    Text(text = "Close")
+                }
+            }
+        )
+    }
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -175,8 +221,23 @@ fun SettingsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.nav_settings),
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     )
+                },
+                actions = {
+                    Box(modifier = Modifier.padding(end = 14.dp)) {
+                        PokachiGlassBadge(
+                            text = "Pokachi ${BuildConfig.VERSION_NAME}",
+                            highlighted = true,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button) { showVersionInfoDialog = true }
+                                .testTag("settings_version_badge")
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -190,8 +251,8 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .testTag("settings_list"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             val statusOrError = settingsActionState.errorMessage ?: settingsActionState.statusMessage
             if (statusOrError != null || settingsActionState.isProcessingBackup) {
@@ -250,37 +311,79 @@ fun SettingsScreen(
                 }
             }
 
-            // 1. Appearance Theme Card
+            // 1. Appearance Theme Card (Segmented Control)
             item {
                 SettingsGroupCard(
                     icon = Icons.Outlined.DarkMode,
                     title = stringResource(R.string.settings_theme_section_title),
                     subtitle = stringResource(R.string.settings_theme_section_subtitle)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = currentThemeMode == ThemeMode.DARK,
-                            onClick = { onSelectThemeMode(ThemeMode.DARK) },
-                            label = { Text(text = stringResource(R.string.theme_mode_dark)) },
-                            modifier = Modifier.testTag("theme_chip_dark")
+                    val themeOptions = listOf(
+                        Triple(
+                            stringResource(R.string.theme_mode_dark),
+                            currentThemeMode == ThemeMode.DARK,
+                            "theme_chip_dark"
+                        ),
+                        Triple(
+                            stringResource(R.string.theme_mode_light),
+                            currentThemeMode == ThemeMode.LIGHT,
+                            "theme_chip_light"
+                        ),
+                        Triple(
+                            stringResource(R.string.theme_mode_system),
+                            currentThemeMode == ThemeMode.SYSTEM,
+                            "theme_chip_system"
                         )
-                        FilterChip(
-                            selected = currentThemeMode == ThemeMode.LIGHT,
-                            onClick = { onSelectThemeMode(ThemeMode.LIGHT) },
-                            label = { Text(text = stringResource(R.string.theme_mode_light)) },
-                            modifier = Modifier.testTag("theme_chip_light")
-                        )
-                        FilterChip(
-                            selected = currentThemeMode == ThemeMode.SYSTEM,
-                            onClick = { onSelectThemeMode(ThemeMode.SYSTEM) },
-                            label = { Text(text = stringResource(R.string.theme_mode_system)) },
-                            modifier = Modifier.testTag("theme_chip_system")
-                        )
+                    )
+                    PokachiSegmentedRow(
+                        items = themeOptions,
+                        onSelectIndex = { idx ->
+                            when (idx) {
+                                0 -> onSelectThemeMode(ThemeMode.DARK)
+                                1 -> onSelectThemeMode(ThemeMode.LIGHT)
+                                2 -> onSelectThemeMode(ThemeMode.SYSTEM)
+                            }
+                        }
+                    )
+                }
+            }
+
+            // 2. Extensions & Source Manager — Two Side-by-Side Silver Glass Mini-Cards
+            if (onOpenExtensions != null || onOpenSourceManager != null) {
+                item(key = "settings_sources_extensions_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_sources_mini_cards_row"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (onOpenExtensions != null) {
+                            SettingsQuickMiniCard(
+                                icon = Icons.Outlined.Extension,
+                                title = "Extensions",
+                                subtitle = "Repos & APKs",
+                                onClick = onOpenExtensions,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_open_extensions_button")
+                            )
+                        }
+                        if (onOpenSourceManager != null) {
+                            SettingsQuickMiniCard(
+                                icon = Icons.Outlined.Dns,
+                                title = "Source Manager",
+                                subtitle = "Catalogs & Web",
+                                onClick = onOpenSourceManager,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_open_source_manager_button")
+                            )
+                        }
                     }
                 }
             }
 
-            // 2. Reader Defaults Card
+            // 3. Reader Defaults Card (Glass Pill Controls)
             item {
                 SettingsGroupCard(
                     icon = Icons.Outlined.AutoStories,
@@ -290,16 +393,18 @@ fun SettingsScreen(
                     Text(
                         text = "Default Reading Mode",
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val isWebtoonDefault =
                             readerPreferences.defaultMode == ReaderMode.VERTICAL_SCROLL &&
                                 readerPreferences.webtoonGapless
-                        FilterChip(
+                        PokachiGlassChip(
+                            label = "Webtoon",
                             selected = isWebtoonDefault,
                             onClick = {
                                 onUpdateReaderPreferences(
@@ -310,17 +415,20 @@ fun SettingsScreen(
                                     )
                                 )
                             },
-                            label = { Text(text = "Webtoon") },
                             modifier = Modifier.testTag("settings_reader_mode_webtoon")
                         )
-                        ReaderMode.entries.forEach { mode ->
+                        listOf(
+                            ReaderMode.VERTICAL_SCROLL,
+                            ReaderMode.HORIZONTAL_PAGER
+                        ).forEach { mode ->
                             val isSelected = if (mode == ReaderMode.VERTICAL_SCROLL) {
                                 readerPreferences.defaultMode == ReaderMode.VERTICAL_SCROLL &&
                                     !readerPreferences.webtoonGapless
                             } else {
                                 readerPreferences.defaultMode == mode
                             }
-                            FilterChip(
+                            PokachiGlassChip(
+                                label = mode.displayName,
                                 selected = isSelected,
                                 onClick = {
                                     if (mode == ReaderMode.VERTICAL_SCROLL && readerPreferences.webtoonGapless) {
@@ -334,7 +442,6 @@ fun SettingsScreen(
                                         onSelectReaderMode(mode)
                                     }
                                 },
-                                label = { Text(text = mode.displayName) },
                                 modifier = Modifier.testTag(
                                     "settings_reader_mode_${mode.name.lowercase()}"
                                 )
@@ -342,19 +449,43 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Text(
+                        text = "Page Layout (Horizontal / Paged)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            ReaderMode.SINGLE_PAGE,
+                            ReaderMode.DOUBLE_PAGE
+                        ).forEach { mode ->
+                            PokachiGlassChip(
+                                label = mode.displayName,
+                                selected = readerPreferences.defaultMode == mode,
+                                onClick = { onSelectReaderMode(mode) },
+                                modifier = Modifier.testTag(
+                                    "settings_reader_mode_${mode.name.lowercase()}"
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = "Reading Direction",
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ReadingDirection.entries.forEach { dir ->
-                            FilterChip(
+                            PokachiGlassChip(
+                                label = dir.shortLabel,
                                 selected = readerPreferences.readingDirection == dir,
                                 onClick = { onSelectReadingDirection(dir) },
-                                label = { Text(text = dir.shortLabel) },
                                 modifier = Modifier.testTag(
                                     "settings_direction_${dir.shortLabel.lowercase()}"
                                 )
@@ -362,24 +493,25 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = "Default Image Scaling",
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         ReaderScaleType.entries.forEach { scale ->
-                            FilterChip(
+                            PokachiGlassChip(
+                                label = scale.displayName,
                                 selected = readerPreferences.scaleType == scale,
                                 onClick = {
                                     onUpdateReaderPreferences(readerPreferences.copy(scaleType = scale))
                                 },
-                                label = { Text(text = scale.displayName) },
                                 modifier = Modifier.testTag(
                                     "settings_scale_${scale.name.lowercase()}"
                                 )
@@ -387,22 +519,23 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
                         text = "Reader Canvas Tone",
                         style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         ReaderBackground.entries.forEach { bg ->
-                            FilterChip(
+                            PokachiGlassChip(
+                                label = bg.displayName,
                                 selected = readerPreferences.background == bg,
                                 onClick = { onSelectReaderBackground(bg) },
-                                label = { Text(text = bg.displayName) },
                                 modifier = Modifier.testTag(
                                     "settings_bg_${bg.name.lowercase()}"
                                 )
@@ -410,7 +543,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -431,24 +564,30 @@ fun SettingsScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(
+                            PokachiPillButton(
+                                text = "−",
                                 onClick = {
                                     onUpdateReaderPreferences(
                                         readerPreferences.copy(preloadPages = readerPreferences.preloadPages - 1)
                                     )
                                 },
+                                style = PokachiPillStyle.SECONDARY_GLASS,
                                 enabled = readerPreferences.preloadPages > ReaderPreferences.MIN_PRELOAD_PAGES,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier.testTag("settings_preload_decrease")
-                            ) { Text(text = "−") }
-                            OutlinedButton(
+                            )
+                            PokachiPillButton(
+                                text = "+",
                                 onClick = {
                                     onUpdateReaderPreferences(
                                         readerPreferences.copy(preloadPages = readerPreferences.preloadPages + 1)
                                     )
                                 },
+                                style = PokachiPillStyle.SECONDARY_GLASS,
                                 enabled = readerPreferences.preloadPages < ReaderPreferences.MAX_PRELOAD_PAGES,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                 modifier = Modifier.testTag("settings_preload_increase")
-                            ) { Text(text = "+") }
+                            )
                         }
                     }
 
@@ -499,36 +638,6 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Manga Sources Card
-            if (onOpenSourceManager != null) {
-                item {
-                    SettingsGroupCard(
-                        icon = Icons.Outlined.Dns,
-                        title = stringResource(R.string.settings_sources_title),
-                        subtitle = stringResource(R.string.settings_sources_subtitle)
-                    ) {
-                        FilledTonalButton(
-                            onClick = onOpenSourceManager,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_open_source_manager_button")
-                        ) {
-                            Text(text = stringResource(R.string.settings_sources_action))
-                        }
-                        if (onOpenExtensions != null) {
-                            OutlinedButton(
-                                onClick = onOpenExtensions,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_open_extensions_button")
-                            ) {
-                                Text(text = "Extension Repositories & Extensions")
-                            }
-                        }
-                    }
-                }
-            }
-
             // 4. Storage Management Card
             item {
                 val storage = settingsActionState.storageUsage
@@ -547,34 +656,34 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        PokachiPillButton(
+                            text = stringResource(R.string.settings_clear_thumbnails_action),
                             onClick = { onClearThumbnailCache?.invoke() },
+                            style = PokachiPillStyle.SECONDARY_GLASS,
                             enabled = onClearThumbnailCache != null,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_clear_thumbnails_button")
-                        ) {
-                            Text(text = stringResource(R.string.settings_clear_thumbnails_action))
-                        }
-                        OutlinedButton(
+                        )
+                        PokachiPillButton(
+                            text = "Clear Image Cache",
                             onClick = { onClearImageCache?.invoke() },
+                            style = PokachiPillStyle.SECONDARY_GLASS,
                             enabled = onClearImageCache != null,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_clear_image_cache_button")
-                        ) {
-                            Text(text = "Clear Image Cache")
-                        }
+                        )
                     }
                     if (onOpenDownloads != null) {
-                        FilledTonalButton(
+                        PokachiPillButton(
+                            text = stringResource(R.string.settings_downloads_action),
                             onClick = onOpenDownloads,
+                            style = PokachiPillStyle.SOFT_TINT,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("settings_open_downloads_button")
-                        ) {
-                            Text(text = stringResource(R.string.settings_downloads_action))
-                        }
+                        )
                     }
                 }
             }
@@ -582,9 +691,9 @@ fun SettingsScreen(
             // 4b. Background Updates & Sync Card
             item {
                 val syncPrefs = settingsActionState.updateCheckPreferences
-                val syncContext = androidx.compose.ui.platform.LocalContext.current
-                val requestNotifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
-                    contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                val syncContext = LocalContext.current
+                val requestNotifPermission = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
                 ) { /* Background sync updates local state even without notification permission */ }
                 val requestNotificationsIfMissing: () -> Unit = {
                     if (
@@ -606,7 +715,7 @@ fun SettingsScreen(
                     }
                 }
                 SettingsGroupCard(
-                    icon = androidx.compose.material.icons.Icons.Outlined.Sync,
+                    icon = Icons.Outlined.Sync,
                     title = "Background Library Updates",
                     subtitle = "Periodic new chapter alerts & folder sync (no auto-download)",
                     modifier = Modifier.testTag("settings_sync_card")
@@ -620,16 +729,17 @@ fun SettingsScreen(
                             12 to "Every 12h",
                             24 to "Every 24h"
                         ).forEach { (hours, label) ->
-                            FilterChip(
+                            PokachiGlassChip(
+                                label = label,
                                 selected = syncPrefs.intervalHours == hours,
                                 onClick = {
-                                    onSetUpdateSchedule?.invoke(hours, syncPrefs.wifiOnly)
-                                    if (hours > 0) {
-                                        requestNotificationsIfMissing()
+                                    if (onSetUpdateSchedule != null) {
+                                        onSetUpdateSchedule(hours, syncPrefs.wifiOnly)
+                                        if (hours > 0) {
+                                            requestNotificationsIfMissing()
+                                        }
                                     }
                                 },
-                                enabled = onSetUpdateSchedule != null,
-                                label = { Text(text = label) },
                                 modifier = Modifier.testTag("settings_sync_interval_$hours")
                             )
                         }
@@ -651,31 +761,29 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_sync_last_checked")
                     )
 
-                    FilledTonalButton(
+                    PokachiPillButton(
+                        text = if (settingsActionState.isCheckingUpdates) {
+                            "Checking Updates…"
+                        } else {
+                            "Check Updates Now"
+                        },
                         onClick = {
                             onCheckUpdatesNow?.invoke()
                             requestNotificationsIfMissing()
                         },
+                        style = PokachiPillStyle.SOFT_TINT,
                         enabled = !settingsActionState.isCheckingUpdates && onCheckUpdatesNow != null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_check_updates_now_button")
-                    ) {
-                        Text(
-                            text = if (settingsActionState.isCheckingUpdates) {
-                                "Checking Updates…"
-                            } else {
-                                "Check Updates Now"
-                            }
-                        )
-                    }
+                    )
                 }
             }
 
             // 4c. Watched Local SAF Folders Card
             item {
                 SettingsGroupCard(
-                    icon = androidx.compose.material.icons.Icons.Outlined.FolderOpen,
+                    icon = Icons.Outlined.FolderOpen,
                     title = "Watched Local Folders",
                     subtitle = "Monitor SAF directories incrementally for new .cbz/.zip/.pdf or image-folder chapters",
                     modifier = Modifier.testTag("settings_watched_folders_card")
@@ -690,9 +798,8 @@ fun SettingsScreen(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             settingsActionState.watchedFolders.forEach { folder ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                PokachiGlassSurface(
+                                    shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("settings_watched_folder_item_${folder.id}")
@@ -732,7 +839,7 @@ fun SettingsScreen(
                                             modifier = Modifier.testTag("settings_watched_folder_sync_${folder.id}")
                                         ) {
                                             Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Outlined.Refresh,
+                                                imageVector = Icons.Outlined.Refresh,
                                                 contentDescription = "Scan folder now"
                                             )
                                         }
@@ -749,7 +856,7 @@ fun SettingsScreen(
                                             modifier = Modifier.testTag("settings_watched_folder_remove_${folder.id}")
                                         ) {
                                             Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Outlined.DeleteOutline,
+                                                imageVector = Icons.Outlined.DeleteOutline,
                                                 contentDescription = "Remove watched folder",
                                                 tint = MaterialTheme.colorScheme.error
                                             )
@@ -760,19 +867,19 @@ fun SettingsScreen(
                         }
                     }
 
-                    OutlinedButton(
+                    PokachiPillButton(
+                        text = "Add Watched Local Folder",
                         onClick = {
                             if (onAddWatchedFolder != null) {
                                 watchFolderLauncher.launch(null)
                             }
                         },
+                        style = PokachiPillStyle.SECONDARY_GLASS,
                         enabled = onAddWatchedFolder != null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_add_watched_folder_button")
-                    ) {
-                        Text(text = "Add Watched Local Folder")
-                    }
+                    )
                 }
             }
 
@@ -788,32 +895,32 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilledTonalButton(
+                        PokachiPillButton(
+                            text = stringResource(R.string.settings_export_backup_action),
                             onClick = {
                                 if (onExportBackupToUri != null) {
-                                    createBackupLauncher.launch("mangaflow-backup.json")
+                                    createBackupLauncher.launch("pokachi-backup.json")
                                 }
                             },
+                            style = PokachiPillStyle.PRIMARY_SILVER,
                             enabled = !settingsActionState.isProcessingBackup && onExportBackupToUri != null,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_export_backup_button")
-                        ) {
-                            Text(text = stringResource(R.string.settings_export_backup_action))
-                        }
-                        OutlinedButton(
+                        )
+                        PokachiPillButton(
+                            text = stringResource(R.string.settings_import_backup_action),
                             onClick = {
                                 if (onInspectBackupUri != null) {
                                     openBackupLauncher.launch(arrayOf("application/json", "*/*"))
                                 }
                             },
+                            style = PokachiPillStyle.SECONDARY_GLASS,
                             enabled = !settingsActionState.isProcessingBackup && onInspectBackupUri != null,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("settings_import_backup_button")
-                        ) {
-                            Text(text = stringResource(R.string.settings_import_backup_action))
-                        }
+                        )
                     }
                 }
             }
@@ -826,44 +933,47 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_statistics_title),
                         subtitle = stringResource(R.string.settings_statistics_subtitle)
                     ) {
-                        FilledTonalButton(
+                        PokachiPillButton(
+                            text = stringResource(R.string.settings_statistics_action),
                             onClick = onOpenStatistics,
+                            style = PokachiPillStyle.SOFT_TINT,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("settings_open_statistics_button")
-                        ) {
-                            Text(text = stringResource(R.string.settings_statistics_action))
-                        }
+                        )
                     }
                 }
             }
 
-            // 7. UI Preview Showcase Toggle
-            item {
-                SettingsGroupCard(
-                    icon = Icons.Outlined.Palette,
-                    title = stringResource(R.string.settings_showcase_title),
-                    subtitle = stringResource(R.string.settings_showcase_subtitle)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            // 7. UI Preview Showcase Toggle (Debug builds only — hidden in Release)
+            if (showPreviewShowcaseOption) {
+                item {
+                    SettingsGroupCard(
+                        icon = Icons.Outlined.Palette,
+                        title = stringResource(R.string.settings_showcase_title),
+                        subtitle = stringResource(R.string.settings_showcase_subtitle)
                     ) {
-                        Text(
-                            text = if (isPreviewShowcaseEnabled) {
-                                "Sample preview cards active"
-                            } else {
-                                "Default empty states active"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Switch(
-                            checked = isPreviewShowcaseEnabled,
-                            onCheckedChange = onTogglePreviewShowcase,
-                            modifier = Modifier.testTag("settings_preview_showcase_switch")
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isPreviewShowcaseEnabled) {
+                                    "Sample preview cards active (in-memory only)"
+                                } else {
+                                    "Real user data active"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = isPreviewShowcaseEnabled,
+                                onCheckedChange = onTogglePreviewShowcase,
+                                modifier = Modifier.testTag("settings_preview_showcase_switch")
+                            )
+                        }
                     }
                 }
             }
@@ -887,6 +997,63 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsQuickMiniCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(20.dp)
+    PokachiGlassSurface(
+        shape = shape,
+        accentBorder = true,
+        modifier = modifier
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsGroupCard(
     icon: ImageVector,
     title: String,
@@ -894,37 +1061,44 @@ private fun SettingsGroupCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Card(
+    PokachiGlassSurface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = RoundedCornerShape(22.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Column {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

@@ -2,6 +2,10 @@ package com.mangaflow.app.presentation.search
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -48,6 +55,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
@@ -63,22 +71,38 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.designsystem.component.EmptyStateView
 import com.mangaflow.app.core.designsystem.component.ErrorStateView
+import com.mangaflow.app.core.designsystem.component.GenreFilterBottomSheet
 import com.mangaflow.app.core.designsystem.component.LoadingStateView
 import com.mangaflow.app.core.designsystem.component.MangaCoverArt
 import com.mangaflow.app.core.designsystem.component.MangaListRowCard
+import com.mangaflow.app.core.designsystem.component.PokachiDefaultFilterMetadata
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.component.PokachiGlassSurface
+import com.mangaflow.app.core.designsystem.component.PokachiLogoMark
 import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.component.StatusFilterChipRow
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
+import com.mangaflow.app.core.designsystem.theme.PokachiGlassBorder
+import com.mangaflow.app.core.designsystem.theme.PokachiOnSilver
+import com.mangaflow.app.core.designsystem.theme.PokachiPlatinumSilver
 import com.mangaflow.app.domain.model.Category
 import com.mangaflow.app.domain.model.LibrarySortOption
 import com.mangaflow.app.domain.model.MangaItem
@@ -111,6 +135,7 @@ fun SearchScreen(
     onToggleFavoritesFilter: (() -> Unit)? = null,
     onClearStatusAndFavorites: (() -> Unit)? = null,
     onSelectSortOption: ((LibrarySortOption) -> Unit)? = null,
+    onApplyGenreFilters: ((includedGenres: Set<String>, excludedGenres: Set<String>, statusName: String?) -> Unit)? = null,
     onResetAllFilters: (() -> Unit)? = null,
     onAddRemoteToLibrary: ((sourceId: String, sourceMangaKey: String) -> Unit)? = null,
     onOpenRemoteMangaDetail: ((sourceId: String, sourceMangaKey: String) -> Unit)? = null,
@@ -126,8 +151,12 @@ fun SearchScreen(
     var localSelectedSourceId by rememberSaveable { mutableStateOf<String?>(null) }
     var localSelectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
     var localSortOption by rememberSaveable { mutableStateOf(LibrarySortOption.TITLE) }
+    var localIncludedGenres by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localExcludedGenres by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var localSelectedStatusName by rememberSaveable { mutableStateOf<String?>(null) }
 
     var showSortMenu by remember { mutableStateOf(false) }
+    var showGenreSheet by rememberSaveable { mutableStateOf(false) }
 
     val resolvedState: UiLoadState<SearchUiState> = searchUiState ?: when (loadState) {
         is UiLoadState.Loading -> UiLoadState.Loading
@@ -135,6 +164,9 @@ fun SearchScreen(
         is UiLoadState.Success -> {
             val catalog = loadState.data
             val normalizedQuery = localQuery.trim().lowercase()
+            val incLower = localIncludedGenres.map { it.lowercase() }.toSet()
+            val excLower = localExcludedGenres.map { it.lowercase() }.toSet()
+            val statusLower = localSelectedStatusName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             val matches = catalog
                 .filter { manga ->
                     val matchesQuery = normalizedQuery.isEmpty() ||
@@ -147,7 +179,14 @@ fun SearchScreen(
                         manga.categories.any { it.equals(localSelectedCategory, ignoreCase = true) }
                     val matchesStatus = localSelectedStatus == null || manga.status == localSelectedStatus
                     val matchesFav = !localOnlyFavorites || manga.isFavorite
-                    matchesQuery && matchesSource && matchesCategory && matchesStatus && matchesFav
+                    val tags = (manga.categories + listOfNotNull(manga.formatLabel)).map { it.lowercase() }.toSet()
+                    val matchesInc = incLower.isEmpty() || incLower.all { req -> tags.any { it.contains(req) || req.contains(it) } }
+                    val matchesExc = excLower.isEmpty() || tags.none { t -> excLower.any { ex -> t.contains(ex) || ex.contains(t) } }
+                    val matchesStatusName = statusLower == null ||
+                        manga.status.displayName.lowercase().contains(statusLower) ||
+                        (statusLower == "ongoing" && manga.status == ReadingStatus.READING)
+                    matchesQuery && matchesSource && matchesCategory && matchesStatus &&
+                        matchesFav && matchesInc && matchesExc && matchesStatusName
                 }
                 .sortedWith(MangaSortComparator.forOption(localSortOption))
 
@@ -187,6 +226,9 @@ fun SearchScreen(
                     selectedStatus = localSelectedStatus,
                     onlyFavorites = localOnlyFavorites,
                     sortOption = localSortOption,
+                    includedGenres = localIncludedGenres,
+                    excludedGenres = localExcludedGenres,
+                    selectedStatusName = localSelectedStatusName,
                     localMatches = matches,
                     availableSources = fallbackSources,
                     availableCategories = fallbackCategories,
@@ -199,70 +241,106 @@ fun SearchScreen(
     val activeUi = (resolvedState as? UiLoadState.Success)?.data
     val activeQuery = activeUi?.query ?: localQuery
     val activeSort = activeUi?.sortOption ?: localSortOption
+    val activeIncluded = activeUi?.includedGenres ?: localIncludedGenres
+    val activeExcluded = activeUi?.excludedGenres ?: localExcludedGenres
+    val activeStatusName = activeUi?.selectedStatusName ?: localSelectedStatusName
+    val activeGenreCount = activeIncluded.size + activeExcluded.size + if (!activeStatusName.isNullOrBlank()) 1 else 0
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    if (showGenreSheet) {
+        GenreFilterBottomSheet(
+            metadata = PokachiDefaultFilterMetadata.DEFAULT,
+            initialIncludedGenres = activeIncluded,
+            initialExcludedGenres = activeExcluded,
+            initialStatusName = activeStatusName,
+            onApply = { inc, exc, status ->
+                if (onApplyGenreFilters != null) {
+                    onApplyGenreFilters(inc, exc, status)
+                } else {
+                    localIncludedGenres = inc
+                    localExcludedGenres = exc
+                    localSelectedStatusName = status
+                }
+            },
+            onDismiss = { showGenreSheet = false }
+        )
+    }
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .testTag("screen_search"),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = stringResource(R.string.nav_search),
-                        style = MaterialTheme.typography.titleLarge
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PokachiLogoMark(size = 24.dp)
+                        Text(
+                            text = stringResource(R.string.nav_search),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        )
+                    }
                 },
                 actions = {
-                    if (onOpenSourceManager != null) {
-                        IconButton(
-                            onClick = onOpenSourceManager,
-                            modifier = Modifier.testTag("search_open_source_manager_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Dns,
-                                contentDescription = stringResource(R.string.search_source_manager)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 12.dp)
+                    ) {
+                        if (onOpenSourceManager != null) {
+                            PokachiGlassIconButton(
+                                onClick = onOpenSourceManager,
+                                icon = Icons.Outlined.Dns,
+                                contentDescription = stringResource(R.string.search_source_manager),
+                                size = 34.dp,
+                                modifier = Modifier.testTag("search_open_source_manager_button")
                             )
                         }
-                    }
 
-                    Box {
-                        IconButton(
-                            onClick = { showSortMenu = true },
-                            modifier = Modifier.testTag("search_sort_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                contentDescription = "Sort search results"
+                        Box {
+                            PokachiGlassIconButton(
+                                onClick = { showSortMenu = true },
+                                icon = Icons.AutoMirrored.Outlined.Sort,
+                                contentDescription = "Sort search results",
+                                size = 34.dp,
+                                modifier = Modifier.testTag("search_sort_button")
                             )
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false }
-                        ) {
-                            LibrarySortOption.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(text = option.displayName) },
-                                    leadingIcon = if (activeSort == option) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Filled.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        if (onSelectSortOption != null) {
-                                            onSelectSortOption(option)
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false }
+                            ) {
+                                LibrarySortOption.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(text = option.displayName) },
+                                        leadingIcon = if (activeSort == option) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         } else {
-                                            localSortOption = option
-                                        }
-                                        showSortMenu = false
-                                    },
-                                    modifier = Modifier.testTag("search_sort_option_${option.name.lowercase()}")
-                                )
+                                            null
+                                        },
+                                        onClick = {
+                                            if (onSelectSortOption != null) {
+                                                onSelectSortOption(option)
+                                            } else {
+                                                localSortOption = option
+                                            }
+                                            showSortMenu = false
+                                        },
+                                        modifier = Modifier.testTag("search_sort_option_${option.name.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -279,56 +357,157 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            OutlinedTextField(
-                value = activeQuery,
-                onValueChange = { next ->
-                    if (onQueryChange != null) {
-                        onQueryChange(next)
-                    } else {
-                        localQuery = next
-                    }
-                },
+            // FigCraft 03: Frosted Glass Search Pill + Circular Platinum Silver Filter Button in 1 row
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("search_query_input"),
-                placeholder = {
-                    Text(text = stringResource(R.string.search_placeholder))
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = activeQuery,
+                    onValueChange = { next ->
+                        if (onQueryChange != null) {
+                            onQueryChange(next)
+                        } else {
+                            localQuery = next
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("search_query_input"),
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.search_placeholder),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = null
+                        )
+                    },
+                    trailingIcon = {
+                        if (activeQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    if (onQueryChange != null) {
+                                        onQueryChange("")
+                                    } else {
+                                        localQuery = ""
+                                    }
+                                },
+                                modifier = Modifier.testTag("search_clear_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(R.string.search_clear)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            onSubmitSearch?.invoke(activeQuery)
+                        }
+                    ),
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = if (isDark) Color(0xD91B1E24) else MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = if (isDark) Color(0xC415181E) else MaterialTheme.colorScheme.surfaceContainer,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = if (isDark) PokachiGlassBorder else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                     )
-                },
-                trailingIcon = {
-                    if (activeQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                if (onQueryChange != null) {
-                                    onQueryChange("")
-                                } else {
-                                    localQuery = ""
-                                }
-                            },
-                            modifier = Modifier.testTag("search_clear_button")
+                )
+
+                // Circular Platinum Silver Genre Filter trigger with active count badge
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (isDark) PokachiPlatinumSilver else MaterialTheme.colorScheme.primary)
+                        .clickable(role = Role.Button) { showGenreSheet = true }
+                        .testTag("search_genre_filter_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = stringResource(R.string.filter_genre_sheet_title),
+                        tint = if (isDark) PokachiOnSilver else MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    if (activeGenreCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(3.dp)
+                                .size(17.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0E1014))
+                                .border(BorderStroke(1.dp, PokachiPlatinumSilver), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = stringResource(R.string.search_clear)
+                            Text(
+                                text = activeGenreCount.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = PokachiPlatinumSilver
                             )
                         }
                     }
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        onSubmitSearch?.invoke(activeQuery)
+                }
+            }
+
+            if (activeGenreCount > 0) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp)
+                        .testTag("search_active_genre_filters_row"),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(activeIncluded.toList()) { genre ->
+                        PokachiGlassBadge(text = "+ $genre", highlighted = true)
                     }
-                ),
-                shape = CircleShape
-            )
+                    items(activeExcluded.toList()) { genre ->
+                        PokachiGlassBadge(text = "− $genre", highlighted = false)
+                    }
+                    if (!activeStatusName.isNullOrBlank()) {
+                        item {
+                            PokachiGlassBadge(text = activeStatusName, highlighted = true)
+                        }
+                    }
+                    item {
+                        Text(
+                            text = "Reset",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(role = Role.Button) {
+                                    if (onApplyGenreFilters != null) {
+                                        onApplyGenreFilters(emptySet(), emptySet(), null)
+                                    } else {
+                                        localIncludedGenres = emptySet()
+                                        localExcludedGenres = emptySet()
+                                        localSelectedStatusName = null
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("search_clear_genre_filters_button")
+                        )
+                    }
+                }
+            }
 
             AnimatedContent(
                 targetState = resolvedState,
@@ -371,7 +550,8 @@ fun SearchScreen(
                         val hasRemoteConnectors = enabledRemoteSources.isNotEmpty()
 
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (enabledRemoteSources.isNotEmpty() && onBrowseSource != null && activeQuery.isBlank()) {
+                            val isExploringEmptyQuery = activeQuery.isBlank() && activeGenreCount == 0 && ui.selectedSourceId == null
+                            if (enabledRemoteSources.isNotEmpty() && onBrowseSource != null && isExploringEmptyQuery) {
                                 BrowseSourcesStrip(
                                     sources = enabledRemoteSources,
                                     onBrowseSource = onBrowseSource,
@@ -379,38 +559,10 @@ fun SearchScreen(
                                 )
                             }
 
-                            // Status + Favorites chip row
-                            StatusFilterChipRow(
-                                selectedStatus = ui.selectedStatus,
-                                onlyFavorites = ui.onlyFavorites,
-                                onSelectAll = {
-                                    if (onClearStatusAndFavorites != null) {
-                                        onClearStatusAndFavorites()
-                                    } else {
-                                        localSelectedStatus = null
-                                        localOnlyFavorites = false
-                                    }
-                                },
-                                onToggleFavorites = {
-                                    if (onToggleFavoritesFilter != null) {
-                                        onToggleFavoritesFilter()
-                                    } else {
-                                        localOnlyFavorites = !localOnlyFavorites
-                                    }
-                                },
-                                onSelectStatus = { tapped ->
-                                    if (onSelectStatusFilter != null) {
-                                        onSelectStatusFilter(tapped)
-                                    } else {
-                                        localSelectedStatus =
-                                            if (localSelectedStatus == tapped) null else tapped
-                                    }
-                                },
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-
-                            // Source filter row
-                            if (ui.availableSources.isNotEmpty()) {
+                            // Show Source Filter pills ONLY when user is actively searching/filtering results
+                            // (eliminates duplication with Browse Sources on initial Explore view)
+                            val showSourceFilterRow = !isExploringEmptyQuery && ui.availableSources.isNotEmpty()
+                            if (showSourceFilterRow) {
                                 SourceFilterChipRow(
                                     sources = ui.availableSources,
                                     selectedSourceId = ui.selectedSourceId,
@@ -429,23 +581,39 @@ fun SearchScreen(
                                 )
                             }
 
-                            // Category filter row
-                            if (ui.availableCategories.isNotEmpty()) {
-                                CategoryFilterChipRow(
-                                    categories = ui.availableCategories,
-                                    selectedCategoryName = ui.selectedCategoryName,
-                                    onSelectCategory = { catName ->
-                                        if (onSelectCategoryFilter != null) {
-                                            onSelectCategoryFilter(catName)
+                            // Personal Library reading-status chips only appear when explicitly filtering Local Storage
+                            val isFilteringLocalOnly = ui.selectedSourceId.equals(
+                                MangaSource.LOCAL_SOURCE_ID,
+                                ignoreCase = true
+                            )
+                            if (isFilteringLocalOnly) {
+                                StatusFilterChipRow(
+                                    selectedStatus = ui.selectedStatus,
+                                    onlyFavorites = ui.onlyFavorites,
+                                    onSelectAll = {
+                                        if (onClearStatusAndFavorites != null) {
+                                            onClearStatusAndFavorites()
                                         } else {
-                                            localSelectedCategory =
-                                                if (catName != null && localSelectedCategory.equals(catName, true)) {
-                                                    null
-                                                } else {
-                                                    catName
-                                                }
+                                            localSelectedStatus = null
+                                            localOnlyFavorites = false
                                         }
-                                    }
+                                    },
+                                    onToggleFavorites = {
+                                        if (onToggleFavoritesFilter != null) {
+                                            onToggleFavoritesFilter()
+                                        } else {
+                                            localOnlyFavorites = !localOnlyFavorites
+                                        }
+                                    },
+                                    onSelectStatus = { tapped ->
+                                        if (onSelectStatusFilter != null) {
+                                            onSelectStatusFilter(tapped)
+                                        } else {
+                                            localSelectedStatus =
+                                                if (localSelectedStatus == tapped) null else tapped
+                                        }
+                                    },
+                                    modifier = Modifier.padding(vertical = 4.dp)
                                 )
                             }
 
@@ -708,16 +876,19 @@ private fun BrowseSourcesStrip(
         ) {
             Text(
                 text = "Browse Sources",
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (onOpenSourceManager != null) {
-                TextButton(
-                    onClick = onOpenSourceManager,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                ) {
-                    Text(text = "Manage")
-                }
+                Text(
+                    text = "Manage ›",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = onOpenSourceManager)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
             }
         }
         LazyRow(
@@ -725,23 +896,14 @@ private fun BrowseSourcesStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(sources, key = { "browse_${it.sourceId}" }) { source ->
-                FilledTonalButton(
+                com.mangaflow.app.core.designsystem.component.PokachiPillButton(
+                    text = source.sourceName,
                     onClick = { onBrowseSource(source.sourceId) },
+                    style = com.mangaflow.app.core.designsystem.component.PokachiPillStyle.SECONDARY_GLASS,
+                    leadingIcon = Icons.Outlined.CloudQueue,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("search_browse_source_${source.sourceId}")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CloudQueue,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = source.sourceName,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                )
             }
         }
     }
@@ -756,25 +918,28 @@ private fun SourceFilterChipRow(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 3.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "source_all") {
-            FilterChip(
+            PokachiGlassChip(
+                label = "All Sources",
                 selected = selectedSourceId == null,
                 onClick = { onSelectSource(null) },
-                label = { Text(text = "All Sources") },
                 modifier = Modifier.testTag("search_source_filter_all")
             )
         }
         items(sources, key = { it.sourceId }) { source ->
             val selected = selectedSourceId.equals(source.sourceId, ignoreCase = true)
-            FilterChip(
+            PokachiGlassChip(
+                label = source.sourceName,
                 selected = selected,
-                onClick = { onSelectSource(source.sourceId) },
-                enabled = source.isEnabled,
-                label = { Text(text = source.sourceName) },
+                onClick = {
+                    if (source.isEnabled) {
+                        onSelectSource(source.sourceId)
+                    }
+                },
                 modifier = Modifier.testTag(
                     "search_source_filter_${source.sourceId.lowercase()}"
                 )
@@ -792,16 +957,16 @@ private fun CategoryFilterChipRow(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = 3.dp),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(categories, key = { it.id }) { category ->
             val selected = selectedCategoryName.equals(category.name, ignoreCase = true)
-            FilterChip(
+            PokachiGlassChip(
+                label = category.name,
                 selected = selected,
                 onClick = { onSelectCategory(category.name) },
-                label = { Text(text = category.name) },
                 modifier = Modifier.testTag(
                     "search_category_filter_${category.name.lowercase()}"
                 )
@@ -907,20 +1072,19 @@ private fun RemoteCatalogHitCard(
     onAddToLibrary: () -> Unit
 ) {
     val mangaKey = hit.summary.identity.normalizedMangaKey
-    Card(
-        onClick = onOpenDetails,
+    val cardShape = RoundedCornerShape(18.dp)
+    PokachiGlassSurface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(cardShape)
+            .clickable(onClick = onOpenDetails)
             .testTag("search_remote_card_${hit.sourceId}_$mangaKey"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = cardShape
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -928,9 +1092,10 @@ private fun RemoteCatalogHitCard(
                 title = hit.summary.title,
                 paletteIndex = abs(hit.summary.title.hashCode()) % 6,
                 coverUri = hit.summary.coverUrl,
-                formatLabel = "ONLINE",
+                formatLabel = null,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
-                    .width(64.dp)
+                    .width(62.dp)
                     .aspectRatio(2f / 3f)
             )
 
@@ -938,32 +1103,31 @@ private fun RemoteCatalogHitCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = MaterialTheme.colorScheme.secondaryContainer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CloudQueue,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                    PokachiGlassBadge(
+                        text = hit.sourceName,
+                        highlighted = true
+                    )
+                    hit.summary.statusLabel?.takeIf { it.isNotBlank() }?.let { status ->
                         Text(
-                            text = hit.sourceName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                            text = status,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 }
 
                 Text(
                     text = hit.summary.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -977,56 +1141,50 @@ private fun RemoteCatalogHitCard(
                             append(hit.summary.genres.take(2).joinToString(", "))
                         }
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
+                if (hit.summary.description.isNotBlank()) {
+                    Text(
+                        text = hit.summary.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 2.dp)
                 ) {
                     if (hit.isInLibrary) {
-                        OutlinedButton(
+                        com.mangaflow.app.core.designsystem.component.PokachiPillButton(
+                            text = "In Library",
                             onClick = onOpenDetails,
+                            style = com.mangaflow.app.core.designsystem.component.PokachiPillStyle.SECONDARY_GLASS,
+                            leadingIcon = Icons.Filled.Check,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             modifier = Modifier.testTag(
                                 "search_in_library_${hit.sourceId}_$mangaKey"
                             )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "In Library")
-                        }
+                        )
                     } else {
-                        FilledTonalButton(
+                        com.mangaflow.app.core.designsystem.component.PokachiPillButton(
+                            text = if (isBusy) "Adding…" else "Add",
                             onClick = onAddToLibrary,
                             enabled = !isBusy,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            style = com.mangaflow.app.core.designsystem.component.PokachiPillStyle.PRIMARY_SILVER,
+                            leadingIcon = Icons.Outlined.Add,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier.testTag(
                                 "search_add_to_library_${hit.sourceId}_$mangaKey"
                             )
-                        ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "Add to Library")
-                        }
+                        )
                     }
                 }
             }

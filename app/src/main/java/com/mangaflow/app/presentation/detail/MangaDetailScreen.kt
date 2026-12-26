@@ -3,6 +3,9 @@ package com.mangaflow.app.presentation.detail
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -48,7 +53,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveDone
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -58,12 +62,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -80,22 +81,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.designsystem.component.ErrorStateView
 import com.mangaflow.app.core.designsystem.component.LoadingStateView
 import com.mangaflow.app.core.designsystem.component.MangaCoverArt
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.component.PokachiGlassSurface
+import com.mangaflow.app.core.designsystem.component.PokachiPillButton
+import com.mangaflow.app.core.designsystem.component.PokachiPillStyle
 import com.mangaflow.app.core.designsystem.component.ReadingProgressBar
 import com.mangaflow.app.core.designsystem.component.ReadingStatusBadge
 import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.theme.MangaFlowTheme
+import com.mangaflow.app.core.designsystem.theme.PokachiGlassRim
 import com.mangaflow.app.domain.model.Category
 import com.mangaflow.app.domain.model.ChapterFilterMode
 import com.mangaflow.app.domain.model.ChapterItem
@@ -130,6 +143,7 @@ fun MangaDetailScreen(
     onOpenChapter: (mangaId: Long, chapterId: Long) -> Unit,
     modifier: Modifier = Modifier,
     loadState: UiLoadState<MangaDetailUiModel>? = null,
+    onGenreClick: ((String) -> Unit)? = null,
     onToggleFavorite: ((Boolean) -> Unit)? = null,
     onToggleInLibrary: ((Boolean) -> Unit)? = null,
     onSelectReadingStatus: ((ReadingStatus) -> Unit)? = null,
@@ -249,6 +263,7 @@ fun MangaDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("screen_manga_detail"),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             if (isSelectionMode && successDetail != null) {
                 TopAppBar(
@@ -294,89 +309,86 @@ fun MangaDetailScreen(
                     title = {
                         Text(
                             text = stringResource(R.string.nav_manga_detail),
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     navigationIcon = {
-                        IconButton(
-                            onClick = onNavigateBack,
-                            modifier = Modifier.testTag("nav_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.nav_back)
+                        Box(modifier = Modifier.padding(start = 10.dp)) {
+                            PokachiGlassIconButton(
+                                onClick = onNavigateBack,
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.nav_back),
+                                size = 34.dp,
+                                modifier = Modifier.testTag("nav_back_button")
                             )
                         }
                     },
                     actions = {
                         if (successDetail != null) {
-                            if (onRefreshSource != null &&
-                                successDetail.manga.sourceId != MangaSource.LOCAL_SOURCE_ID
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(end = 10.dp)
                             ) {
-                                IconButton(
-                                    onClick = onRefreshSource,
-                                    enabled = !successDetail.isRefreshing,
-                                    modifier = Modifier.testTag("detail_refresh_button")
+                                if (onRefreshSource != null &&
+                                    successDetail.manga.sourceId != MangaSource.LOCAL_SOURCE_ID
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Refresh,
-                                        contentDescription = "Refresh metadata & chapters"
+                                    PokachiGlassIconButton(
+                                        onClick = {
+                                            if (!successDetail.isRefreshing) onRefreshSource()
+                                        },
+                                        icon = Icons.Outlined.Refresh,
+                                        contentDescription = "Refresh metadata & chapters",
+                                        size = 34.dp,
+                                        modifier = Modifier.testTag("detail_refresh_button")
                                     )
                                 }
-                            }
 
-                            val fav = if (onToggleFavorite != null) {
-                                successDetail.manga.isFavorite
-                            } else {
-                                isFavoriteOverride ?: successDetail.manga.isFavorite
-                            }
-                            IconButton(
-                                onClick = {
-                                    val nextFav = !fav
-                                    isFavoriteOverride = nextFav
-                                    onToggleFavorite?.invoke(nextFav)
-                                },
-                                modifier = Modifier.testTag("detail_favorite_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (fav) {
-                                        Icons.Filled.Favorite
-                                    } else {
-                                        Icons.Outlined.FavoriteBorder
+                                val isSaved = if (onToggleInLibrary != null || onToggleFavorite != null) {
+                                    successDetail.manga.inLibrary || successDetail.manga.isFavorite
+                                } else {
+                                    (inLibraryOverride ?: successDetail.manga.inLibrary) ||
+                                        (isFavoriteOverride ?: successDetail.manga.isFavorite)
+                                }
+                                PokachiGlassIconButton(
+                                    onClick = {
+                                        val nextSaved = !isSaved
+                                        inLibraryOverride = nextSaved
+                                        isFavoriteOverride = nextSaved
+                                        onToggleInLibrary?.invoke(nextSaved)
+                                        onToggleFavorite?.invoke(nextSaved)
                                     },
-                                    contentDescription = if (fav) {
-                                        "Remove from favorites"
-                                    } else {
-                                        "Add to favorites"
-                                    },
-                                    tint = if (fav) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onBackground
-                                    }
+                                    icon = if (isSaved) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                    contentDescription = if (isSaved) "In Library (tap to remove)" else "Add to Library",
+                                    highlighted = isSaved,
+                                    tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    size = 34.dp,
+                                    modifier = Modifier.testTag("detail_favorite_button")
                                 )
-                            }
 
-                            val hasMenuActions = onDownloadUnreadChapters != null ||
-                                onMarkChaptersCompleted != null ||
-                                onDeleteAllDownloads != null ||
-                                onRemoveFromLibrary != null ||
-                                onDeleteMangaPermanently != null
-                            if (hasMenuActions) {
-                                Box {
-                                    IconButton(
-                                        onClick = { showOverflowMenu = true },
-                                        modifier = Modifier.testTag("detail_overflow_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.MoreVert,
-                                            contentDescription = "More actions"
+                                val hasMenuActions = onDownloadUnreadChapters != null ||
+                                    onMarkChaptersCompleted != null ||
+                                    onDeleteAllDownloads != null ||
+                                    onRemoveFromLibrary != null ||
+                                    onDeleteMangaPermanently != null
+                                if (hasMenuActions) {
+                                    Box {
+                                        PokachiGlassIconButton(
+                                            onClick = { showOverflowMenu = true },
+                                            icon = Icons.Outlined.MoreVert,
+                                            contentDescription = "More actions",
+                                            size = 34.dp,
+                                            modifier = Modifier.testTag("detail_overflow_button")
                                         )
-                                    }
-                                    DropdownMenu(
-                                        expanded = showOverflowMenu,
-                                        onDismissRequest = { showOverflowMenu = false }
-                                    ) {
+                                        DropdownMenu(
+                                            expanded = showOverflowMenu,
+                                            onDismissRequest = { showOverflowMenu = false }
+                                        ) {
                                         if (onDownloadUnreadChapters != null) {
                                             DropdownMenuItem(
                                                 text = { Text(text = "Download unread chapters") },
@@ -432,6 +444,7 @@ fun MangaDetailScreen(
                                                 },
                                                 modifier = Modifier.testTag("detail_menu_delete_manga")
                                             )
+                                        }
                                         }
                                     }
                                 }
@@ -614,10 +627,10 @@ fun MangaDetailScreen(
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                top = 16.dp,
+                                top = 10.dp,
                                 bottom = if (isSelectionMode) 84.dp else 16.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             val bannerMessage = detail.actionError ?: detail.actionMessage
                             if (bannerMessage != null) {
@@ -672,154 +685,140 @@ fun MangaDetailScreen(
                             }
 
                             item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.Top
+                                val heroShape = RoundedCornerShape(24.dp)
+                                val bgColor = MaterialTheme.colorScheme.background
+                                val surfaceColor = MaterialTheme.colorScheme.surfaceContainer
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(heroShape)
+                                        .background(surfaceColor)
+                                        .border(BorderStroke(1.dp, PokachiGlassRim), heroShape)
+                                        .testTag("detail_hero_card")
                                 ) {
-                                    MangaCoverArt(
-                                        title = detail.manga.title,
-                                        paletteIndex = detail.manga.coverPaletteIndex,
-                                        coverUri = detail.manga.coverUri,
-                                        formatLabel = detail.manga.formatLabel,
+                                    // Atmospheric cover backdrop (real cover art) or subtle slate glow (fallback)
+                                    if (!detail.manga.coverUri.isNullOrBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .alpha(0.24f)
+                                        ) {
+                                            MangaCoverArt(
+                                                title = detail.manga.title,
+                                                paletteIndex = detail.manga.coverPaletteIndex,
+                                                coverUri = detail.manga.coverUri,
+                                                formatLabel = null,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        colors = listOf(
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                                            surfaceColor.copy(alpha = 0.85f),
+                                                            bgColor.copy(alpha = 0.95f)
+                                                        )
+                                                    )
+                                                )
+                                        )
+                                    }
+                                    Box(
                                         modifier = Modifier
-                                            .width(112.dp)
-                                            .aspectRatio(2f / 3f)
+                                            .matchParentSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(
+                                                        bgColor.copy(alpha = 0.62f),
+                                                        bgColor.copy(alpha = 0.86f),
+                                                        surfaceColor.copy(alpha = 0.96f)
+                                                    )
+                                                )
+                                            )
                                     )
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        ReadingStatusBadge(status = activeStatus)
-
-                                        Text(
-                                            text = detail.manga.title,
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            color = MaterialTheme.colorScheme.onBackground
-                                        )
-
-                                        Text(
-                                            text = detail.manga.author,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-
-                                        Text(
-                                            text = detail.manga.sourceName,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.secondary
-                                        )
-
-                                        Text(
-                                            text = if (loadState == null) {
-                                                "Manga ID: ${detail.manga.id}"
-                                            } else {
-                                                "${detail.manga.readChapters}/${detail.manga.totalChapters} ch • $offlineCount offline"
-                                            },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(
-                                        onClick = { onOpenChapter(detail.manga.id, targetChapterId) },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("detail_open_reader_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(text = ctaLabel)
-                                    }
 
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                        verticalAlignment = Alignment.Top
                                     ) {
-                                        if (activeInLibrary) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    inLibraryOverride = false
-                                                    onToggleInLibrary?.invoke(false)
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("detail_toggle_library_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.LibraryAddCheck,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
+                                        val isLocalSource = detail.manga.sourceId == MangaSource.LOCAL_SOURCE_ID
+                                        MangaCoverArt(
+                                            title = detail.manga.title,
+                                            paletteIndex = detail.manga.coverPaletteIndex,
+                                            coverUri = detail.manga.coverUri,
+                                            formatLabel = if (isLocalSource) detail.manga.formatLabel else null,
+                                            modifier = Modifier
+                                                .width(96.dp)
+                                                .aspectRatio(2f / 3f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .border(
+                                                    BorderStroke(1.dp, PokachiGlassRim),
+                                                    RoundedCornerShape(14.dp)
                                                 )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = "In Library")
-                                            }
-                                        } else {
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    inLibraryOverride = true
-                                                    onToggleInLibrary?.invoke(true)
-                                                },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("detail_toggle_library_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.LibraryAdd,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = "Add to Library")
-                                            }
-                                        }
+                                        )
 
-                                        if (onSaveCategories != null || onCreateAndAssignCategory != null) {
-                                            OutlinedButton(
-                                                onClick = { showCategoriesDialog = true },
-                                                modifier = Modifier.testTag("detail_manage_categories_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Outlined.Label,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(text = "Categories")
-                                            }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            PokachiGlassBadge(text = detail.manga.sourceName)
+
+                                            Text(
+                                                text = detail.manga.title,
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontSize = 18.sp,
+                                                    lineHeight = 22.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onBackground,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+
+                                            Text(
+                                                text = detail.manga.author,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+
+                                            Text(
+                                                text = if (loadState == null) {
+                                                    "Manga ID: ${detail.manga.id}"
+                                                } else {
+                                                    "${detail.manga.readChapters}/${detail.manga.totalChapters} ch • $offlineCount offline"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                     }
                                 }
                             }
 
-                            item {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "Reading Status",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(ReadingStatus.entries) { status ->
-                                            FilterChip(
-                                                selected = activeStatus == status,
-                                                onClick = {
-                                                    statusOverride = status
-                                                    onSelectReadingStatus?.invoke(status)
-                                                },
-                                                label = { Text(text = status.displayName) },
-                                                modifier = Modifier.testTag(
-                                                    "detail_status_chip_${status.name.lowercase()}"
-                                                )
+                            if (detail.manga.categories.isNotEmpty()) {
+                                item(key = "detail_genre_chips") {
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("detail_genre_chips_row")
+                                    ) {
+                                        items(detail.manga.categories) { genre ->
+                                            val slug = genre.lowercase().replace(" ", "_")
+                                            PokachiGlassChip(
+                                                label = genre,
+                                                selected = false,
+                                                onClick = { onGenreClick?.invoke(genre) },
+                                                modifier = Modifier.testTag("detail_genre_chip_$slug")
                                             )
                                         }
                                     }
@@ -827,49 +826,123 @@ fun MangaDetailScreen(
                             }
 
                             item {
-                                Card(
+                                val hasUnreadChapters = detail.chapters.any { !it.isCompleted }
+                                Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = MaterialTheme.shapes.large,
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                                    )
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(
+                                    PokachiPillButton(
+                                        text = ctaLabel,
+                                        onClick = { onOpenChapter(detail.manga.id, targetChapterId) },
+                                        style = PokachiPillStyle.PRIMARY_SILVER,
+                                        leadingIcon = Icons.Filled.PlayArrow,
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "Synopsis",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = detail.manga.description,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                            .weight(1f)
+                                            .testTag("detail_open_reader_button")
+                                    )
 
-                                        if (detail.manga.categories.isNotEmpty()) {
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                detail.manga.categories.forEach { category ->
-                                                    AssistChip(
-                                                        onClick = {},
-                                                        label = { Text(text = category) }
-                                                    )
-                                                }
+                                    PokachiGlassIconButton(
+                                        onClick = {
+                                            if (onDownloadUnreadChapters != null && hasUnreadChapters) {
+                                                onDownloadUnreadChapters(
+                                                    detail.chapters,
+                                                    detail.chapterDownloads
+                                                )
                                             }
-                                        }
+                                        },
+                                        icon = Icons.Outlined.Download,
+                                        contentDescription = "Download unread chapters offline",
+                                        size = 42.dp,
+                                        tint = if (onDownloadUnreadChapters != null && hasUnreadChapters) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                        },
+                                        modifier = Modifier.testTag("detail_offline_button")
+                                    )
+
+                                    if (onSaveCategories != null || onCreateAndAssignCategory != null) {
+                                        PokachiGlassIconButton(
+                                            onClick = { showCategoriesDialog = true },
+                                            icon = Icons.AutoMirrored.Outlined.Label,
+                                            contentDescription = "Manage categories",
+                                            size = 42.dp,
+                                            modifier = Modifier.testTag("detail_manage_categories_button")
+                                        )
                                     }
                                 }
                             }
 
                             item {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(ReadingStatus.entries) { status ->
+                                        PokachiGlassChip(
+                                            label = status.displayName,
+                                            selected = activeStatus == status,
+                                            onClick = {
+                                                statusOverride = status
+                                                onSelectReadingStatus?.invoke(status)
+                                            },
+                                            modifier = Modifier.testTag(
+                                                "detail_status_chip_${status.name.lowercase()}"
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                var synopsisExpanded by rememberSaveable(mangaId) { mutableStateOf(false) }
+                                PokachiGlassSurface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { synopsisExpanded = !synopsisExpanded }
+                                        .testTag("detail_synopsis_card"),
+                                    shape = RoundedCornerShape(18.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Synopsis",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = if (synopsisExpanded) "Show less" else "Read more",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.testTag("detail_synopsis_toggle")
+                                            )
+                                        }
+                                        Text(
+                                            text = detail.manga.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = if (synopsisExpanded) Int.MAX_VALUE else 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -880,49 +953,46 @@ fun MangaDetailScreen(
                                             badgeCount = visibleChapters.size,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            IconButton(
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            PokachiGlassIconButton(
                                                 onClick = {
                                                     val nextSort = !activeSortAscending
                                                     localSortAscending = nextSort
                                                     onToggleChapterSort?.invoke(nextSort)
                                                 },
+                                                icon = Icons.AutoMirrored.Outlined.Sort,
+                                                contentDescription = if (activeSortAscending) {
+                                                    "Sort newest first"
+                                                } else {
+                                                    "Sort oldest first"
+                                                },
+                                                size = 34.dp,
                                                 modifier = Modifier.testTag("detail_chapter_sort_button")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                                    contentDescription = if (activeSortAscending) {
-                                                        "Sort newest first"
-                                                    } else {
-                                                        "Sort oldest first"
-                                                    }
-                                                )
-                                            }
+                                            )
                                             if (detail.chapters.isNotEmpty()) {
-                                                IconButton(
+                                                PokachiGlassIconButton(
                                                     onClick = {
                                                         isSelectionMode = !isSelectionMode
                                                         if (!isSelectionMode) {
                                                             selectedChapterIds = emptySet()
                                                         }
                                                     },
+                                                    icon = Icons.Outlined.CheckBox,
+                                                    contentDescription = "Select chapters",
+                                                    size = 34.dp,
+                                                    highlighted = isSelectionMode,
                                                     modifier = Modifier.testTag("detail_chapter_select_button")
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Outlined.CheckBox,
-                                                        contentDescription = "Select chapters"
-                                                    )
-                                                }
+                                                )
                                             }
                                         }
                                     }
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         ChapterFilterMode.entries.forEach { mode ->
-                                            FilterChip(
+                                            PokachiGlassChip(
+                                                label = mode.displayName,
                                                 selected = chapterFilter == mode,
                                                 onClick = { chapterFilter = mode },
-                                                label = { Text(text = mode.displayName) },
                                                 modifier = Modifier.testTag(
                                                     "detail_chapter_filter_${mode.name.lowercase()}"
                                                 )
@@ -1114,34 +1184,25 @@ private fun ChapterRowCard(
 ) {
     var showChapterMenu by remember { mutableStateOf(false) }
 
-    Card(
+    val rowShape = RoundedCornerShape(18.dp)
+    PokachiGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
+            .clip(rowShape)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
             .testTag("chapter_row_${chapter.id}"),
-        shape = MaterialTheme.shapes.medium,
-        border = if (isSelectionMode && isSelected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelectionMode && isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            }
-        )
+        shape = rowShape,
+        accentBorder = !chapter.isCompleted || (isSelectionMode && isSelected),
+        elevatedDock = isSelectionMode && isSelected
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1170,9 +1231,11 @@ private fun ChapterRowCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = chapter.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (chapter.isCompleted) FontWeight.Medium else FontWeight.SemiBold
+                        ),
                         color = if (chapter.isCompleted) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
@@ -1193,11 +1256,11 @@ private fun ChapterRowCard(
                     }
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (download?.status == DownloadStatus.FAILED) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelSmall,
+                        color = when {
+                            download?.status == DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+                            chapter.isCompleted -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1205,18 +1268,9 @@ private fun ChapterRowCard(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (chapter.isCompleted) {
-                        Icon(
-                            imageVector = Icons.Filled.CheckCircle,
-                            contentDescription = "Completed",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
                     if (!isSelectionMode && (onDownload != null || download != null)) {
                         when (download?.status) {
                             DownloadStatus.QUEUED,

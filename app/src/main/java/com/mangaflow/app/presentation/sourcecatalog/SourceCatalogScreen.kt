@@ -2,7 +2,9 @@ package com.mangaflow.app.presentation.sourcecatalog
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,12 +19,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -34,16 +39,17 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -60,30 +66,41 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.designsystem.component.EmptyStateView
 import com.mangaflow.app.core.designsystem.component.ErrorStateView
+import com.mangaflow.app.core.designsystem.component.GenreFilterBottomSheet
 import com.mangaflow.app.core.designsystem.component.LoadingStateView
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.theme.PokachiGlassBorder
+import com.mangaflow.app.core.designsystem.theme.PokachiOnSilver
+import com.mangaflow.app.core.designsystem.theme.PokachiPlatinumSilver
 import com.mangaflow.app.domain.source.CatalogMangaSummary
 import com.mangaflow.app.domain.source.SourceBrowseSort
 import com.mangaflow.app.presentation.navigation.NavigationTransitions
 import kotlin.math.abs
 
 /**
- * Kotatsu-inspired per-source main catalog screen: opens directly onto a browseable cover grid
- * of popular/latest manhwa & manga from the selected source, with in-source search, infinite
- * scroll pagination, quick library addition, and one-tap navigation into MangaDetailScreen.
+ * Pokachi per-source main catalog screen (FigCraft 07 — Source Catalog):
+ * 3-column cover grid with Silver Glass top bar, conditional Native Genre Filter sheet,
+ * Popular/Latest sort strip, infinite scroll pagination, quick library add, and full Cloudflare support.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,27 +117,49 @@ fun SourceCatalogScreen(
     onQuickAddToLibrary: (CatalogMangaSummary) -> Unit,
     onDismissNotice: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenInAppBrowser: ((sourceId: String, url: String, title: String, allowLocalHttp: Boolean) -> Unit)? = null
+    onOpenInAppBrowser: ((sourceId: String, url: String, title: String, allowLocalHttp: Boolean) -> Unit)? = null,
+    onApplyFilters: ((includedGenres: Set<String>, excludedGenres: Set<String>, statusName: String?) -> Unit)? = null,
+    onClearFilters: (() -> Unit)? = null
 ) {
     var isSearchExpanded by rememberSaveable(uiState.sourceId) { mutableStateOf(false) }
+    var showFilterSheet by rememberSaveable(uiState.sourceId) { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    if (showFilterSheet && uiState.availableFilters.hasAnyFilters) {
+        GenreFilterBottomSheet(
+            metadata = uiState.availableFilters,
+            initialIncludedGenres = uiState.includedGenres,
+            initialExcludedGenres = uiState.excludedGenres,
+            initialStatusName = uiState.selectedStatusName,
+            onApply = { inc, exc, status ->
+                onApplyFilters?.invoke(inc, exc, status)
+            },
+            onDismiss = { showFilterSheet = false }
+        )
+    }
 
     Scaffold(
         modifier = modifier
             .fillMaxSize()
             .testTag("screen_source_catalog"),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(
                             text = uiState.sourceName.ifBlank { uiState.sourceId },
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = when {
                                 uiState.query.isNotBlank() -> "Search: \"${uiState.query}\""
+                                uiState.hasActiveFilters -> "${uiState.activeFilterCount} active filters"
                                 uiState.supportsSortTabs -> "${uiState.sortBy.displayName} Catalog"
                                 else -> "Main Catalog"
                             },
@@ -132,57 +171,119 @@ fun SourceCatalogScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("nav_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.nav_back)
+                    Box(modifier = Modifier.padding(start = 10.dp)) {
+                        PokachiGlassIconButton(
+                            onClick = onNavigateBack,
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            size = 34.dp,
+                            modifier = Modifier.testTag("nav_back_button")
                         )
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            isSearchExpanded = !isSearchExpanded
-                            if (!isSearchExpanded && uiState.query.isNotBlank()) {
-                                onClearSearch()
-                            }
-                        },
-                        modifier = Modifier.testTag("source_catalog_search_toggle")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (isSearchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                            contentDescription = if (isSearchExpanded) "Close search" else "Search in source"
-                        )
-                    }
-                    val browserUrl = uiState.baseUrl
-                    if (!browserUrl.isNullOrBlank() && onOpenInAppBrowser != null) {
-                        IconButton(
-                            onClick = {
-                                onOpenInAppBrowser(
-                                    uiState.sourceId,
-                                    browserUrl,
-                                    uiState.sourceName.ifBlank { uiState.sourceId },
-                                    uiState.allowLocalCleartextHttp
+                        if (uiState.availableFilters.hasAnyFilters) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (uiState.hasActiveFilters) {
+                                            if (isDark) PokachiPlatinumSilver else MaterialTheme.colorScheme.primary
+                                        } else {
+                                            if (isDark) Color(0xC415181E) else MaterialTheme.colorScheme.surfaceContainer
+                                        }
+                                    )
+                                    .border(
+                                        BorderStroke(
+                                            1.dp,
+                                            if (uiState.hasActiveFilters) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                if (isDark) PokachiGlassBorder else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+                                            }
+                                        ),
+                                        CircleShape
+                                    )
+                                    .clickable(role = Role.Button) { showFilterSheet = true }
+                                    .testTag("source_catalog_filter_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = stringResource(R.string.filter_genre_sheet_title),
+                                    tint = if (uiState.hasActiveFilters) {
+                                        if (isDark) PokachiOnSilver else MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(17.dp)
                                 )
+                                if (uiState.activeFilterCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF0E1014))
+                                            .border(BorderStroke(1.dp, PokachiPlatinumSilver), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = uiState.activeFilterCount.toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = PokachiPlatinumSilver
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        PokachiGlassIconButton(
+                            onClick = {
+                                isSearchExpanded = !isSearchExpanded
+                                if (!isSearchExpanded && uiState.query.isNotBlank()) {
+                                    onClearSearch()
+                                }
                             },
-                            modifier = Modifier.testTag("source_catalog_browser_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Language,
-                                contentDescription = "Open source in browser"
+                            icon = if (isSearchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                            contentDescription = if (isSearchExpanded) "Close search" else "Search in source",
+                            size = 34.dp,
+                            modifier = Modifier.testTag("source_catalog_search_toggle")
+                        )
+
+                        val browserUrl = uiState.baseUrl
+                        if (!browserUrl.isNullOrBlank() && onOpenInAppBrowser != null) {
+                            PokachiGlassIconButton(
+                                onClick = {
+                                    onOpenInAppBrowser(
+                                        uiState.sourceId,
+                                        browserUrl,
+                                        uiState.sourceName.ifBlank { uiState.sourceId },
+                                        uiState.allowLocalCleartextHttp
+                                    )
+                                },
+                                icon = Icons.Outlined.Language,
+                                contentDescription = "Open source in browser",
+                                size = 34.dp,
+                                modifier = Modifier.testTag("source_catalog_browser_button")
                             )
                         }
-                    }
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier.testTag("source_catalog_refresh_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Refresh,
-                            contentDescription = "Refresh catalog"
+
+                        PokachiGlassIconButton(
+                            onClick = onRefresh,
+                            icon = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh catalog",
+                            size = 34.dp,
+                            modifier = Modifier.testTag("source_catalog_refresh_button")
                         )
                     }
                 },
@@ -219,7 +320,13 @@ fun SourceCatalogScreen(
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = if (isDark) Color(0xD91B1E24) else MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = if (isDark) Color(0xC415181E) else MaterialTheme.colorScheme.surfaceContainer,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = if (isDark) PokachiGlassBorder else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -227,20 +334,52 @@ fun SourceCatalogScreen(
                 )
             }
 
-            if (uiState.supportsSortTabs && uiState.query.isBlank()) {
-                Row(
+            if ((uiState.supportsSortTabs && uiState.query.isBlank()) || uiState.hasActiveFilters) {
+                LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SourceBrowseSort.entries.forEach { sortOption ->
-                        FilterChip(
-                            selected = uiState.sortBy == sortOption,
-                            onClick = { onSelectSort(sortOption) },
-                            label = { Text(text = sortOption.displayName) },
-                            modifier = Modifier.testTag("source_catalog_sort_${sortOption.name.lowercase()}")
-                        )
+                    if (uiState.supportsSortTabs && uiState.query.isBlank()) {
+                        items(SourceBrowseSort.entries) { sortOption ->
+                            PokachiGlassChip(
+                                label = sortOption.displayName,
+                                selected = uiState.sortBy == sortOption,
+                                onClick = { onSelectSort(sortOption) },
+                                modifier = Modifier.testTag("source_catalog_sort_${sortOption.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    if (uiState.hasActiveFilters) {
+                        items(uiState.includedGenres.toList()) { genre ->
+                            PokachiGlassBadge(text = "+ $genre", highlighted = true)
+                        }
+                        items(uiState.excludedGenres.toList()) { genre ->
+                            PokachiGlassBadge(text = "− $genre", highlighted = false)
+                        }
+                        uiState.selectedStatusName?.let { statusLabel ->
+                            item {
+                                PokachiGlassBadge(text = statusLabel, highlighted = true)
+                            }
+                        }
+                        if (onClearFilters != null) {
+                            item {
+                                Text(
+                                    text = "Reset",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(role = Role.Button, onClick = onClearFilters)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .testTag("source_catalog_clear_filters_button")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -414,8 +553,8 @@ private fun SourceCatalogCoverGrid(
 
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Adaptive(minSize = 148.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        columns = GridCells.Adaptive(minSize = 108.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
@@ -501,13 +640,14 @@ private fun SourceCatalogPosterCard(
 ) {
     val summary = item.summary
     val key = summary.identity.normalizedMangaKey
+    val cardShape = RoundedCornerShape(16.dp)
     val paletteColors = remember(summary.title) {
         val palettes = listOf(
-            Color(0xFF1F2A44) to Color(0xFF3E4E75),
-            Color(0xFF342240) to Color(0xFF6B3E75),
-            Color(0xFF193836) to Color(0xFF2D6B66),
-            Color(0xFF3F271E) to Color(0xFF7B4938),
-            Color(0xFF253240) to Color(0xFF47627D)
+            Color(0xFF1F242D) to Color(0xFF333B4A),
+            Color(0xFF282230) to Color(0xFF473A57),
+            Color(0xFF1A2929) to Color(0xFF2B4645),
+            Color(0xFF2B2220) to Color(0xFF4A3732),
+            Color(0xFF202832) to Color(0xFF374759)
         )
         palettes[abs(summary.title.hashCode()) % palettes.size]
     }
@@ -516,10 +656,12 @@ private fun SourceCatalogPosterCard(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(2f / 3f)
+            .clip(cardShape)
+            .border(BorderStroke(1.dp, PokachiGlassBorder), cardShape)
             .clickable(enabled = !isOpening, onClick = onClick)
             .testTag("source_catalog_item_$key"),
-        shape = MaterialTheme.shapes.medium,
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = cardShape,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Box(
             modifier = Modifier
@@ -544,26 +686,30 @@ private fun SourceCatalogPosterCard(
                         Brush.verticalGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.78f),
-                                Color.Black.copy(alpha = 0.92f)
+                                Color(0xC80E1014),
+                                Color(0xF00E1014)
                             )
                         )
                     )
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .padding(horizontal = 7.dp, vertical = 7.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         text = summary.title,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = Color(0xFFF2F4F8),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (summary.author.isNotBlank()) {
                         Text(
                             text = summary.author,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = Color(0xFFB3BAC6),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -571,58 +717,51 @@ private fun SourceCatalogPosterCard(
                 }
             }
 
-            // Top-left Library badge or Top-right quick-add button
+            // Top-right quick-add / in-library circular badge (FigCraft 07 — Source Catalog)
             if (item.isInLibrary) {
                 Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                    shape = CircleShape,
+                    color = PokachiPlatinumSilver,
                     modifier = Modifier
-                        .align(Alignment.TopStart)
+                        .align(Alignment.TopEnd)
                         .padding(6.dp)
+                        .size(26.dp)
                         .testTag("source_catalog_in_library_$key")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Outlined.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = "Library",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            contentDescription = "In Library",
+                            tint = PokachiOnSilver,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
             } else {
                 Surface(
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.62f),
+                    color = Color(0xCC15181E),
+                    border = BorderStroke(1.dp, PokachiGlassBorder),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .size(30.dp)
+                        .size(26.dp)
                         .clickable(enabled = !isAdding, onClick = onQuickAdd)
                         .testTag("source_catalog_quick_add_$key")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isAdding) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(13.dp),
                                 strokeWidth = 2.dp,
-                                color = Color.White
+                                color = PokachiPlatinumSilver
                             )
                         } else {
                             Icon(
                                 imageVector = Icons.Outlined.Add,
                                 contentDescription = "Add to Library",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                                tint = PokachiPlatinumSilver,
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -637,9 +776,9 @@ private fun SourceCatalogPosterCard(
                     contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(28.dp),
-                        strokeWidth = 3.dp,
-                        color = Color.White
+                        modifier = Modifier.size(26.dp),
+                        strokeWidth = 2.5.dp,
+                        color = PokachiPlatinumSilver
                     )
                 }
             }

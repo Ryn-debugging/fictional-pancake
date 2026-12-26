@@ -37,7 +37,8 @@ class StatisticsViewModel(
     mangaRepository: MangaRepository,
     readingProgressRepository: ReadingProgressRepository,
     offlineDownloadManager: OfflineDownloadManager? = null,
-    private val clockMillisProvider: () -> Long = { System.currentTimeMillis() }
+    private val clockMillisProvider: () -> Long = { System.currentTimeMillis() },
+    private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() }
 ) : ViewModel() {
 
     private val downloadsFlow = (offlineDownloadManager?.observeDownloads() ?: flowOf(emptyList()))
@@ -59,7 +60,8 @@ class StatisticsViewModel(
             recentHistory = recentHistory,
             downloads = downloads,
             storage = storage,
-            nowMillis = clockMillisProvider()
+            nowMillis = clockMillisProvider(),
+            zone = zoneIdProvider()
         )
         UiLoadState.Success(summary) as UiLoadState<ReadingStatisticsSummary>
     }.catch { err ->
@@ -71,9 +73,21 @@ class StatisticsViewModel(
     )
 
     companion object {
-        private const val SEVEN_DAYS_MILLIS = 7L * 24L * 60L * 60L * 1000L
         private val DayLabelFormatter: DateTimeFormatter =
             DateTimeFormatter.ofPattern("EEE", Locale.US)
+
+        /**
+         * Consistent per-chapter page counting rule:
+         * - Completed chapters contribute maxOf(currentPage, totalPages) so reopening a completed
+         *   chapter at an earlier page neither inflates nor downgrades total pages read.
+         * - Partial chapters contribute currentPage (>= 0).
+         */
+        internal fun pagesReadFor(record: ReadingProgressRecord): Int =
+            if (record.isCompleted && record.totalPages > 0) {
+                maxOf(record.currentPage, record.totalPages)
+            } else {
+                record.currentPage.coerceAtLeast(0)
+            }
 
         fun computeSummary(
             libraryItems: List<MangaItem>,
@@ -81,32 +95,21 @@ class StatisticsViewModel(
             recentHistory: List<ReadingHistoryItem>,
             downloads: List<DownloadItem>,
             storage: StorageUsageSummary,
-            nowMillis: Long
+            nowMillis: Long,
+            zone: ZoneId = ZoneId.systemDefault()
         ): ReadingStatisticsSummary {
+            // 1. LIBRARY STATISTICS (strictly in_library == true)
             val libraryIds = libraryItems.map { it.id }.toSet()
             val libraryProgress = allProgress.filter { it.mangaId in libraryIds }
-            val effectiveProgress = if (libraryProgress.isNotEmpty() || libraryItems.isNotEmpty()) {
-                libraryProgress
-            } else {
-                allProgress
-            }
 
             val totalLibraryManga = libraryItems.size
             val totalChaptersInLibrary = libraryItems.sumOf { it.totalChapters }
-            val completedFromManga = libraryItems.sumOf { it.readChapters }
-            val completedFromProgress = effectiveProgress.count { it.isCompleted }
-            val totalChaptersCompleted = maxOf(completedFromManga, completedFromProgress)
-
-            val totalPagesRead = effectiveProgress.sumOf { record ->
-                if (record.isCompleted && record.totalPages > 0) {
-                    maxOf(record.currentPage, record.totalPages)
-                } else {
-                    record.currentPage.coerceAtLeast(0)
-                }
-            }
+            val completedFromLibraryManga = libraryItems.sumOf { it.readChapters }
+            val completedFromLibraryProgress = libraryProgress.count { it.isCompleted }
+            val libraryChaptersCompleted = maxOf(completedFromLibraryManga, completedFromLibraryProgress)
 
             val overallCompletionPercent = if (totalChaptersInLibrary > 0) {
-                ((totalChaptersCompleted.toFloat() / totalChaptersInLibrary.toFloat()) * 100f)
+                ((libraryChaptersCompleted.toFloat() / totalChaptersInLibrary.toFloat()) * 100f)
                     .roundToInt()
                     .coerceIn(0, 100)
             } else {
@@ -133,19 +136,24 @@ class StatisticsViewModel(
 
             val sourceCountsMap = sourceBreakdown.associate { it.sourceId to it.titleCount }
 
-            val cutoffMillis = (nowMillis - SEVEN_DAYS_MILLIS).coerceAtLeast(0L)
-            val recentRecords = effectiveProgress.filter { it.lastReadAt in cutoffMillis..nowMillis }
-            val recent7DaysChaptersRead = recentRecords.size
-            val recent7DaysPagesRead = recentRecords.sumOf { record ->
-                if (record.isCompleted && record.totalPages > 0) {
-                    maxOf(record.currentPage, record.totalPages)
-                } else {
-                    record.currentPage.coerceAtLeast(0)
-                }
-            }
+            // 2. READING ACTIVITY STATISTICS (always allProgress — independent of Library membership)
+            val totalChaptersCompleted = allProgress.count { it.isCompleted }
+            val totalChaptersInProgress = allProgress.count { !it.isCompleted && it.currentPage > 0 }
+            val totalPagesRead = allProgress.sumOf(::pagesReadFor)
 
-            val zone = ZoneId.systemDefault()
+            // Local calendar-day boundaries for Last 7 Days (today minus 6 days through today inclusive)
             val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            val windowStartDate = today.minusDays(6)
+
+            val recentRecords = allProgress.filter { record ->
+                if (record.lastReadAt <= 0L) return@filter false
+                val recordDate = Instant.ofEpochMilli(record.lastReadAt).atZone(zone).toLocalDate()
+                !recordDate.isBefore(windowStartDate) && !recordDate.isAfter(today)
+            }
+            val recent7DaysChaptersRead = recentRecords.size
+            val recent7DaysCompletedChapters = recentRecords.count { it.isCompleted }
+            val recent7DaysPagesRead = recentRecords.sumOf(::pagesReadFor)
+
             val recordsByDate = recentRecords.groupBy { record ->
                 Instant.ofEpochMilli(record.lastReadAt).atZone(zone).toLocalDate()
             }
@@ -155,9 +163,16 @@ class StatisticsViewModel(
                 DailyReadingBucket(
                     label = date.format(DayLabelFormatter),
                     chaptersRead = bucketRecords.size,
-                    pagesRead = bucketRecords.sumOf { it.currentPage.coerceAtLeast(0) }
+                    pagesRead = bucketRecords.sumOf(::pagesReadFor)
                 )
             }
+            val activeReadingDays7d = dailyActivity.count { it.chaptersRead > 0 || it.pagesRead > 0 }
+            val activeReadingDaysAllTime = allProgress
+                .asSequence()
+                .filter { it.lastReadAt > 0L && (it.currentPage > 0 || it.isCompleted) }
+                .map { Instant.ofEpochMilli(it.lastReadAt).atZone(zone).toLocalDate() }
+                .distinct()
+                .count()
 
             val completedDownloads = maxOf(
                 storage.downloadedChaptersCount,
@@ -167,15 +182,20 @@ class StatisticsViewModel(
             return ReadingStatisticsSummary(
                 totalLibraryManga = totalLibraryManga,
                 totalChaptersInLibrary = totalChaptersInLibrary,
-                totalChaptersCompleted = totalChaptersCompleted,
-                totalPagesRead = totalPagesRead,
+                libraryChaptersCompleted = libraryChaptersCompleted,
                 overallCompletionPercent = overallCompletionPercent,
                 favoritesCount = favoritesCount,
                 statusCounts = statusCounts,
                 sourceBreakdown = sourceBreakdown,
                 sourceCountsMap = sourceCountsMap,
+                totalChaptersCompleted = totalChaptersCompleted,
+                totalChaptersInProgress = totalChaptersInProgress,
+                totalPagesRead = totalPagesRead,
                 recent7DaysChaptersRead = recent7DaysChaptersRead,
+                recent7DaysCompletedChapters = recent7DaysCompletedChapters,
                 recent7DaysPagesRead = recent7DaysPagesRead,
+                activeReadingDays7d = activeReadingDays7d,
+                activeReadingDaysAllTime = activeReadingDaysAllTime,
                 dailyActivity = dailyActivity,
                 recentHistory = recentHistory,
                 completedDownloadsCount = completedDownloads,

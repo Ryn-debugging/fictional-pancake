@@ -47,19 +47,23 @@ class RoomReadingProgressRepository(
         lastReadAt: Long
     ) {
         withContext(dispatchers.io) {
-            val safeTotal = totalPages.coerceAtLeast(0)
-            val safeCurrent = if (safeTotal > 0) {
-                currentPage.coerceIn(0, safeTotal)
+            val existing = progressDao.getByChapterId(chapterId)
+            val effectiveTotal = maxOf(totalPages.coerceAtLeast(0), existing?.totalPages ?: 0)
+            val safeCurrent = if (effectiveTotal > 0) {
+                currentPage.coerceIn(0, effectiveTotal)
             } else {
                 currentPage.coerceAtLeast(0)
             }
-            val completed = safeTotal > 0 && safeCurrent >= safeTotal
+            val reachedEnd = effectiveTotal > 0 && safeCurrent >= effectiveTotal
+            // Once a chapter is completed, reopening it at an earlier page must not downgrade isCompleted.
+            // Only an explicit markChapterCompleted(..., completed = false) action resets completion.
+            val completed = (existing?.isCompleted == true) || reachedEnd
             progressDao.saveProgress(
                 ReadingProgressEntity(
                     mangaId = mangaId,
                     chapterId = chapterId,
                     currentPage = safeCurrent,
-                    totalPages = safeTotal,
+                    totalPages = effectiveTotal,
                     scrollOffset = scrollOffset.coerceAtLeast(0),
                     isCompleted = completed,
                     lastReadAt = lastReadAt

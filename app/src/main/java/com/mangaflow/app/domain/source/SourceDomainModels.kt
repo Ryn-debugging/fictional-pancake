@@ -254,6 +254,40 @@ enum class SourceBrowseSort(val displayName: String) {
 }
 
 /**
+ * Single genre/tag option exposed by a source connector for Native Genre & Tags Filtering.
+ */
+data class GenreOption(
+    val id: String,
+    val name: String,
+    val supportsExclude: Boolean = false
+)
+
+/**
+ * Single publication status option exposed by a source connector (e.g. Ongoing, Completed, Hiatus).
+ */
+data class StatusOption(
+    val id: String,
+    val name: String
+)
+
+/**
+ * Filter metadata discovered from a [MangaSourceConnector] (e.g. MangaDex tag UUIDs or
+ * Tachiyomi/KeiSource FilterList). Empty when a source does not declare native filters.
+ */
+data class SourceFilterMetadata(
+    val genres: List<GenreOption> = emptyList(),
+    val statuses: List<StatusOption> = emptyList(),
+    val supportsGenreExclude: Boolean = false
+) {
+    val hasAnyFilters: Boolean
+        get() = genres.isNotEmpty() || statuses.isNotEmpty()
+
+    companion object {
+        val EMPTY = SourceFilterMetadata()
+    }
+}
+
+/**
  * Unified search query passed to [MangaSourceConnector.searchManga] and [MangaSourceEngine].
  */
 data class SourceSearchQuery(
@@ -261,8 +295,21 @@ data class SourceSearchQuery(
     val page: Int = 1,
     val categories: Set<String> = emptySet(),
     val statusFilter: ReadingStatus? = null,
-    val sortBy: SourceBrowseSort = SourceBrowseSort.POPULAR
+    val sortBy: SourceBrowseSort = SourceBrowseSort.POPULAR,
+    val includedGenres: Set<String> = emptySet(),
+    val excludedGenres: Set<String> = emptySet(),
+    val statusFilterName: String? = null
 ) {
+    val hasActiveFilters: Boolean
+        get() = includedGenres.isNotEmpty() ||
+            excludedGenres.isNotEmpty() ||
+            !statusFilterName.isNullOrBlank()
+
+    val activeFilterCount: Int
+        get() = includedGenres.size +
+            excludedGenres.size +
+            if (!statusFilterName.isNullOrBlank()) 1 else 0
+
     init {
         require(page >= 1) { "SourceSearchQuery.page must be >= 1" }
     }

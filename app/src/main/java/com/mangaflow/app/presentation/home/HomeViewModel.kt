@@ -48,8 +48,14 @@ class HomeViewModel(
             .sortedByDescending { it.addedOrder }
             .take(6)
 
-        val cutoff = (System.currentTimeMillis() - SEVEN_DAYS_MILLIS).coerceAtLeast(0L)
-        val recent7Days = allProgress.filter { it.lastReadAt >= cutoff }
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone).toLocalDate()
+        val windowStartDate = today.minusDays(6)
+        val recent7Days = allProgress.filter { record ->
+            if (record.lastReadAt <= 0L) return@filter false
+            val recordDate = java.time.Instant.ofEpochMilli(record.lastReadAt).atZone(zone).toLocalDate()
+            !recordDate.isBefore(windowStartDate) && !recordDate.isAfter(today)
+        }
         val recent7DaysChapters = recent7Days.size
         val recent7DaysPages = recent7Days.sumOf { record ->
             if (record.isCompleted && record.totalPages > 0) {

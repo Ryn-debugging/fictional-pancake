@@ -2,6 +2,7 @@ package com.mangaflow.app.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mangaflow.app.BuildConfig
 import com.mangaflow.app.domain.model.ReaderBackground
 import com.mangaflow.app.domain.model.ReaderMode
 import com.mangaflow.app.domain.model.ReaderPreferences
@@ -11,15 +12,15 @@ import com.mangaflow.app.domain.repository.ThemePreferencesRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * Root presentation ViewModel observing global [ThemeMode], default [ReaderPreferences],
- * and optional temporary Phase 2 UI showcase mode via constructor injection.
+ * and debug-only UI preview showcase mode via constructor injection.
  */
 class MainViewModel(
-    private val themePreferencesRepository: ThemePreferencesRepository
+    private val themePreferencesRepository: ThemePreferencesRepository,
+    private val isShowcaseSupported: Boolean = BuildConfig.DEBUG
 ) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = themePreferencesRepository.themeMode
@@ -60,6 +61,6 @@ class MainViewModel(
     }
 
     fun setPreviewShowcaseEnabled(enabled: Boolean) {
-        _isPreviewShowcaseEnabled.value = enabled
+        _isPreviewShowcaseEnabled.value = isShowcaseSupported && enabled
     }
 }

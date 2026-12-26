@@ -43,7 +43,7 @@ fun ReadingProgressBar(
     modifier: Modifier = Modifier,
     trackHeight: Dp = 6.dp,
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
     leadingLabel: String? = null,
     trailingLabel: String? = null
 ) {
@@ -103,7 +103,7 @@ fun ReadingProgressBar(
 }
 
 /**
- * Compact color-coded badge pill indicating a manga's [ReadingStatus].
+ * Compact color-coded frosted glass badge pill indicating a manga's [ReadingStatus].
  */
 @Composable
 fun ReadingStatusBadge(
@@ -114,24 +114,24 @@ fun ReadingStatusBadge(
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        tonalElevation = 2.dp
+        color = Color(0xCC15181E),
+        tonalElevation = 0.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
+                    .size(5.5.dp)
                     .clip(CircleShape)
                     .background(dotColor)
             )
             Text(
                 text = status.displayName,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFF2F4F8)
             )
         }
     }

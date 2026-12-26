@@ -804,6 +804,19 @@ class DefaultMangaSourceEngine(
         return status
     }
 
+    override suspend fun getSourceFilterMetadata(sourceId: String): com.mangaflow.app.domain.source.SourceFilterMetadata {
+        ensurePersistedSourcesRestored()
+        val normalized = sourceId.trim()
+        val connector = connectors[normalized] ?: return com.mangaflow.app.domain.source.SourceFilterMetadata.EMPTY
+        val config = resolveEffectiveConfiguration(normalized)
+        if (!config.isEnabled) return com.mangaflow.app.domain.source.SourceFilterMetadata.EMPTY
+        return runCatching {
+            withContext(dispatchers.io) {
+                connector.getFilterMetadata(config)
+            }
+        }.getOrDefault(com.mangaflow.app.domain.source.SourceFilterMetadata.EMPTY)
+    }
+
     override suspend fun searchSource(
         sourceId: String,
         query: SourceSearchQuery
@@ -816,7 +829,8 @@ class DefaultMangaSourceEngine(
         if (!config.isEnabled) {
             return SourceError.SourceDisabled(normalized).toAppError()
         }
-        return connector.searchManga(query, config)
+        val rawResult = connector.searchManga(query, config)
+        return applyClientSideFallbackIfNeeded(connector, query, rawResult)
     }
 
     override suspend fun searchAllEnabledSources(
@@ -831,14 +845,41 @@ class DefaultMangaSourceEngine(
                     null
                 } else {
                     async(dispatchers.io) {
+                        val rawResult = connector.searchManga(query, config)
                         SourceSearchOutcome(
                             metadata = connector.metadata,
-                            result = connector.searchManga(query, config)
+                            result = applyClientSideFallbackIfNeeded(connector, query, rawResult)
                         )
                     }
                 }
             }.awaitAll()
         }
+    }
+
+    private fun applyClientSideFallbackIfNeeded(
+        connector: MangaSourceConnector,
+        query: SourceSearchQuery,
+        result: AppResult<CatalogSearchPage>
+    ): AppResult<CatalogSearchPage> {
+        if (!query.hasActiveFilters || connector.metadata.supportsFilters) return result
+        if (result !is AppResult.Success) return result
+
+        val included = query.includedGenres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val excluded = query.excludedGenres.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val statusNeedle = query.statusFilterName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+        val filtered = result.data.items.filter { item ->
+            val itemGenres = item.genres.map { it.trim().lowercase() }.toSet()
+            val matchesIncluded = included.isEmpty() ||
+                (itemGenres.isNotEmpty() && included.all { req -> itemGenres.any { it.contains(req) || req.contains(it) } })
+            val matchesExcluded = excluded.isEmpty() ||
+                itemGenres.none { g -> excluded.any { ex -> g.contains(ex) || ex.contains(g) } }
+            val matchesStatus = statusNeedle == null ||
+                item.statusLabel.isNullOrBlank() ||
+                item.statusLabel.lowercase().contains(statusNeedle)
+            matchesIncluded && matchesExcluded && matchesStatus
+        }
+        return AppResult.Success(result.data.copy(items = filtered))
     }
 
     override suspend fun fetchAndCacheMangaDetails(

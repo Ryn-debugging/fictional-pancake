@@ -113,10 +113,13 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -130,9 +133,17 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SliderDefaults
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
+import com.mangaflow.app.core.designsystem.component.PokachiGlassBadge
+import com.mangaflow.app.core.designsystem.component.PokachiGlassChip
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.component.PokachiGlassSurface
+import com.mangaflow.app.core.designsystem.component.PokachiPillButton
+import com.mangaflow.app.core.designsystem.component.PokachiPillStyle
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Dimension
@@ -1182,17 +1193,20 @@ private fun ReaderInteractiveViewport(
             )
         }
 
-        // Top HUD Overlay
+        // Top HUD Overlay — Floating Frosted Glass (FigCraft 08 — Reader & HUD)
         AnimatedVisibility(
             visible = isHudVisible,
             enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 4.dp,
+            PokachiGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                elevatedDock = true,
+                showSpecularRim = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("reader_top_hud")
@@ -1200,30 +1214,28 @@ private fun ReaderInteractiveViewport(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(bottom = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        IconButton(
+                        PokachiGlassIconButton(
                             onClick = onNavigateBack,
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            size = 34.dp,
                             modifier = Modifier.testTag("nav_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.nav_back),
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        )
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = session.mangaTitle,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1234,87 +1246,73 @@ private fun ReaderInteractiveViewport(
                                 } else {
                                     "Manga #${session.mangaId} • Chapter #${session.chapterId}"
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
 
-                        FilterChip(
-                            selected = direction == ReadingDirection.RIGHT_TO_LEFT,
-                            onClick = {
-                                val nextDir = if (direction == ReadingDirection.RIGHT_TO_LEFT) {
-                                    ReadingDirection.LEFT_TO_RIGHT
-                                } else {
-                                    ReadingDirection.RIGHT_TO_LEFT
-                                }
-                                onUpdatePreferences { it.copy(readingDirection = nextDir) }
-                            },
-                            label = { Text(text = direction.shortLabel) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.SwapHoriz,
-                                    contentDescription = null
-                                )
-                            },
-                            modifier = Modifier
-                                .padding(end = 2.dp)
-                                .testTag("reader_direction_button")
+                        val isHorizontalOrPaged = readerMode != ReaderMode.VERTICAL_SCROLL
+                        if (isHorizontalOrPaged) {
+                            PokachiGlassChip(
+                                label = direction.shortLabel,
+                                selected = direction == ReadingDirection.RIGHT_TO_LEFT,
+                                onClick = {
+                                    val nextDir = if (direction == ReadingDirection.RIGHT_TO_LEFT) {
+                                        ReadingDirection.LEFT_TO_RIGHT
+                                    } else {
+                                        ReadingDirection.RIGHT_TO_LEFT
+                                    }
+                                    onUpdatePreferences { it.copy(readingDirection = nextDir) }
+                                },
+                                leadingIcon = Icons.Outlined.SwapHoriz,
+                                modifier = Modifier.testTag("reader_direction_button")
+                            )
+                        }
+
+                        PokachiGlassIconButton(
+                            onClick = { showChaptersSheet = true },
+                            icon = Icons.AutoMirrored.Filled.List,
+                            contentDescription = "Chapter list",
+                            size = 34.dp,
+                            modifier = Modifier.testTag("reader_chapters_button")
                         )
 
-                        IconButton(
-                            onClick = { showChaptersSheet = true },
-                            modifier = Modifier.testTag("reader_chapters_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.List,
-                                contentDescription = "Chapter list",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
-                        IconButton(
+                        PokachiGlassIconButton(
                             onClick = { showSettingsSheet = true },
+                            icon = Icons.Outlined.Settings,
+                            contentDescription = "Reader settings",
+                            size = 34.dp,
                             modifier = Modifier.testTag("reader_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Reader settings",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        )
 
-                        IconButton(
+                        PokachiGlassIconButton(
                             onClick = onToggleFullscreen,
+                            icon = if (isFullscreen) {
+                                Icons.Outlined.FullscreenExit
+                            } else {
+                                Icons.Outlined.Fullscreen
+                            },
+                            contentDescription = if (isFullscreen) {
+                                "Exit fullscreen"
+                            } else {
+                                "Enter fullscreen"
+                            },
+                            size = 34.dp,
                             modifier = Modifier.testTag("reader_fullscreen_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isFullscreen) {
-                                    Icons.Outlined.FullscreenExit
-                                } else {
-                                    Icons.Outlined.Fullscreen
-                                },
-                                contentDescription = if (isFullscreen) {
-                                    "Exit fullscreen"
-                                } else {
-                                    "Enter fullscreen"
-                                },
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                        )
                     }
 
                     FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val isWebtoonPreset =
                             readerMode == ReaderMode.VERTICAL_SCROLL && preferences.webtoonGapless
-                        FilterChip(
+                        PokachiGlassChip(
+                            label = "Webtoon",
                             selected = isWebtoonPreset,
                             onClick = {
                                 onUpdatePreferences {
@@ -1325,7 +1323,6 @@ private fun ReaderInteractiveViewport(
                                     )
                                 }
                             },
-                            label = { Text(text = "Webtoon") },
                             modifier = Modifier.testTag("reader_mode_chip_webtoon")
                         )
 
@@ -1335,7 +1332,8 @@ private fun ReaderInteractiveViewport(
                             } else {
                                 readerMode == mode
                             }
-                            FilterChip(
+                            PokachiGlassChip(
+                                label = mode.displayName,
                                 selected = isSelected,
                                 onClick = {
                                     onUpdatePreferences {
@@ -1346,14 +1344,14 @@ private fun ReaderInteractiveViewport(
                                         }
                                     }
                                 },
-                                label = { Text(text = mode.displayName) },
                                 modifier = Modifier.testTag(
                                     "reader_mode_chip_${mode.name.lowercase()}"
                                 )
                             )
                         }
 
-                        FilterChip(
+                        PokachiGlassChip(
+                            label = scaleType.displayName,
                             selected = scaleType == ReaderScaleType.FIT_WIDTH,
                             onClick = {
                                 val nextScale = if (scaleType == ReaderScaleType.FIT_SCREEN) {
@@ -1363,14 +1361,7 @@ private fun ReaderInteractiveViewport(
                                 }
                                 onUpdatePreferences { it.copy(scaleType = nextScale) }
                             },
-                            label = { Text(text = scaleType.displayName) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.FitScreen,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
+                            leadingIcon = Icons.Outlined.FitScreen,
                             modifier = Modifier.testTag("reader_scale_toggle_button")
                         )
                     }
@@ -1378,17 +1369,20 @@ private fun ReaderInteractiveViewport(
             }
         }
 
-        // Bottom HUD Overlay
+        // Bottom HUD Overlay — Floating Frosted Glass (FigCraft 08 — Reader & HUD)
         AnimatedVisibility(
             visible = isHudVisible,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
             exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 4.dp,
+            PokachiGlassSurface(
+                shape = RoundedCornerShape(24.dp),
+                elevatedDock = true,
+                showSpecularRim = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("reader_bottom_hud")
@@ -1396,9 +1390,8 @@ private fun ReaderInteractiveViewport(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1408,121 +1401,120 @@ private fun ReaderInteractiveViewport(
                         Text(
                             text = "Page $currentPage / $totalPages",
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.testTag("reader_page_counter")
                         )
-                        Text(
+                        PokachiGlassBadge(
                             text = "${((currentPage.toFloat() / totalPages) * 100).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            highlighted = true
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    val isHorizontalRtl =
+                        readerMode != ReaderMode.VERTICAL_SCROLL &&
+                            direction == ReadingDirection.RIGHT_TO_LEFT
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (isHorizontalRtl) {
+                            LayoutDirection.Rtl
+                        } else {
+                            LayoutDirection.Ltr
+                        }
                     ) {
-                        IconButton(
-                            onClick = { navigateBackward() },
-                            enabled = currentPage > 1,
-                            modifier = Modifier.testTag("reader_prev_page_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "Previous page",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+                            IconButton(
+                                onClick = { navigateBackward() },
+                                enabled = currentPage > 1,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .testTag("reader_prev_page_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Previous page",
+                                    tint = if (currentPage > 1) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    }
+                                )
+                            }
 
-                        Slider(
-                            value = currentPage.toFloat(),
-                            onValueChange = { jumpToPage(it.roundToInt()) },
-                            valueRange = 1f..totalPages.toFloat(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("reader_page_slider")
-                        )
-
-                        IconButton(
-                            onClick = { navigateForward() },
-                            enabled = currentPage < totalPages,
-                            modifier = Modifier.testTag("reader_next_page_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Next page",
-                                tint = MaterialTheme.colorScheme.onSurface
+                            Slider(
+                                value = currentPage.toFloat(),
+                                onValueChange = { jumpToPage(it.roundToInt()) },
+                                valueRange = 1f..totalPages.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MaterialTheme.colorScheme.primary,
+                                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                                    inactiveTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("reader_page_slider")
                             )
+
+                            IconButton(
+                                onClick = { navigateForward() },
+                                enabled = currentPage < totalPages,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .testTag("reader_next_page_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Next page",
+                                    tint = if (currentPage < totalPages) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                    }
+                                )
+                            }
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(
+                        PokachiPillButton(
+                            text = "Prev Chapter",
                             onClick = {
                                 session.previousChapterId?.let { target ->
                                     onNavigateToChapter?.invoke(target)
                                 }
                             },
+                            style = PokachiPillStyle.SECONDARY_GLASS,
+                            leadingIcon = Icons.Outlined.SkipPrevious,
                             enabled = session.previousChapterId != null && onNavigateToChapter != null,
-                            modifier = Modifier.testTag("reader_prev_chapter_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.SkipPrevious,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = "Prev Ch")
-                        }
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("reader_prev_chapter_button")
+                        )
 
-                        LazyRow(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(ReaderBackground.entries) { option ->
-                                FilterChip(
-                                    selected = background == option,
-                                    onClick = {
-                                        onUpdatePreferences { it.copy(background = option) }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = option.displayName,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(
-                                        "reader_bg_${option.name.lowercase()}"
-                                    )
-                                )
-                            }
-                        }
-
-                        TextButton(
+                        PokachiPillButton(
+                            text = "Next Chapter",
                             onClick = {
                                 session.nextChapterId?.let { target ->
                                     onNavigateToChapter?.invoke(target)
                                 }
                             },
+                            style = PokachiPillStyle.SECONDARY_GLASS,
+                            leadingIcon = Icons.Outlined.SkipNext,
                             enabled = session.nextChapterId != null && onNavigateToChapter != null,
-                            modifier = Modifier.testTag("reader_next_chapter_button")
-                        ) {
-                            Text(text = "Next Ch")
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.Outlined.SkipNext,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("reader_next_chapter_button")
+                        )
                     }
                 }
             }
@@ -1530,24 +1522,16 @@ private fun ReaderInteractiveViewport(
 
         // Floating Reset Zoom indicator above HUD overlays so clicks are never intercepted
         if (zoomScale > 1.05f) {
-            AssistChip(
+            PokachiPillButton(
+                text = "Reset Zoom (${String.format(java.util.Locale.ROOT, "%.1fx", zoomScale)})",
                 onClick = ::resetZoom,
-                label = {
-                    Text(
-                        text = "Reset Zoom (${String.format(java.util.Locale.ROOT, "%.1fx", zoomScale)})"
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.ZoomOutMap,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
+                style = PokachiPillStyle.PRIMARY_SILVER,
+                leadingIcon = Icons.Outlined.ZoomOutMap,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .statusBarsPadding()
-                    .padding(top = if (isHudVisible) 180.dp else 12.dp, end = 12.dp)
+                    .padding(top = if (isHudVisible) 168.dp else 14.dp, end = 14.dp)
                     .testTag("reader_reset_zoom_button")
             )
         }
@@ -2224,29 +2208,12 @@ private fun ReaderPageSheet(
                 }
             }
         } else {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(20.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "$modeLabel • $directionLabel",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = contentColor.copy(alpha = 0.6f)
-                    )
-                    Text(
-                        text = "Ch. $chapterId",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = contentColor.copy(alpha = 0.6f)
-                    )
-                }
-
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "PAGE $pageNumber",
@@ -2255,17 +2222,11 @@ private fun ReaderPageSheet(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Streamed Page Viewport (#$mangaId:$chapterId)",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = contentColor.copy(alpha = 0.68f)
+                        text = "Tap center to toggle controls",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = contentColor.copy(alpha = 0.55f)
                     )
                 }
-
-                Text(
-                    text = "$pageNumber of $totalPages — Tap center to toggle reader controls",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = contentColor.copy(alpha = 0.55f)
-                )
             }
         }
     }

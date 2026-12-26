@@ -4,14 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stylized open manga pages with a flowing bookmark accent -->
+    <!-- Pokachi orbital ring + stylized P monogram + 4-point Platinum Silver sparkle (66dp safe zone) -->
     <path
-        android:fillColor="#58C4DC"
-        android:pathData="M30,34 C38,31 47,32 54,37 L54,75 C47,70 38,69 30,72 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#E2E6EE"
+        android:strokeAlpha="0.60"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M29,63 C22,52 29,36 46,30 C63,24 80,31 83,44 C86,57 74,73 56,78 C43,82 32,76 29,68" />
     <path
-        android:fillColor="#A8E6F5"
-        android:pathData="M78,34 C70,31 61,32 54,37 L54,75 C61,70 70,69 78,72 Z" />
+        android:fillColor="#E2E6EE"
+        android:pathData="M41,34 L57,34 C66.5,34 73,40 73,48.5 C73,57 66.5,63 57,63 L49,63 L49,76 L41,76 Z M49,41.5 L49,55.5 L56.5,55.5 C61.5,55.5 64.8,52.6 64.8,48.5 C64.8,44.4 61.5,41.5 56.5,41.5 Z" />
     <path
-        android:fillColor="#FF8A65"
-        android:pathData="M62,33 L70,33 L70,56 L66,52 L62,56 Z" />
+        android:fillColor="#F4F6FA"
+        android:pathData="M74,25 L75.9,30.1 L81,32 L75.9,33.9 L74,39 L72.1,33.9 L67,32 L72.1,30.1 Z" />
 </vector>

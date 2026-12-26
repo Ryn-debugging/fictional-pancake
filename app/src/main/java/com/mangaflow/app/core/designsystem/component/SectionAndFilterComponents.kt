@@ -1,36 +1,34 @@
 package com.mangaflow.app.core.designsystem.component
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mangaflow.app.domain.model.CollectionStats
 import com.mangaflow.app.domain.model.ReadingStatus
 
 /**
- * Reusable section header with optional count pill and trailing action button.
+ * Reusable section header with optional glass count pill and trailing silver action label.
  */
 @Composable
 fun SectionHeader(
@@ -51,34 +49,37 @@ fun SectionHeader(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
                 color = MaterialTheme.colorScheme.onBackground
             )
             if (badgeCount != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Text(
-                        text = badgeCount.toString(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
+                PokachiGlassBadge(
+                    text = badgeCount.toString(),
+                    highlighted = true
+                )
             }
         }
 
         if (actionLabel != null && onActionClick != null) {
-            TextButton(onClick = onActionClick) {
-                Text(text = actionLabel)
-            }
+            Text(
+                text = "$actionLabel ›",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button, onClick = onActionClick)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
         }
     }
 }
 
 /**
- * Horizontally scrollable filter bar supporting All, Favorites, and [ReadingStatus] filters.
+ * Horizontally scrollable glass filter bar supporting All, Favorites, and [ReadingStatus] filters.
+ * Uses [PokachiGlassChip] while preserving all legacy filter_chip_* testTags and selected semantics.
  */
 @Composable
 fun StatusFilterChipRow(
@@ -97,38 +98,22 @@ fun StatusFilterChipRow(
     ) {
         item {
             val allSelected = selectedStatus == null && !onlyFavorites
-            FilterChip(
+            PokachiGlassChip(
+                label = "All",
                 selected = allSelected,
                 onClick = onSelectAll,
-                label = { Text(text = "All") },
-                leadingIcon = if (allSelected) {
-                    {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else {
-                    null
-                },
+                leadingIcon = if (allSelected) Icons.Filled.Check else null,
                 modifier = Modifier.testTag("filter_chip_all")
             )
         }
 
         if (showFavoritesChip) {
             item {
-                FilterChip(
+                PokachiGlassChip(
+                    label = "Favorites",
                     selected = onlyFavorites,
                     onClick = onToggleFavorites,
-                    label = { Text(text = "Favorites") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Favorite,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
+                    leadingIcon = Icons.Filled.Favorite,
                     modifier = Modifier.testTag("filter_chip_favorites")
                 )
             }
@@ -136,10 +121,10 @@ fun StatusFilterChipRow(
 
         items(ReadingStatus.entries) { status ->
             val selected = selectedStatus == status
-            FilterChip(
+            PokachiGlassChip(
+                label = status.displayName,
                 selected = selected,
                 onClick = { onSelectStatus(status) },
-                label = { Text(text = status.displayName) },
                 modifier = Modifier.testTag("filter_chip_${status.name.lowercase()}")
             )
         }
@@ -147,7 +132,7 @@ fun StatusFilterChipRow(
 }
 
 /**
- * Responsive 3-column collection statistics strip for the Home dashboard.
+ * Responsive 3-column frosted glass collection statistics strip for the Home dashboard.
  */
 @Composable
 fun CollectionStatsRow(
@@ -184,30 +169,28 @@ private fun StatTile(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    PokachiGlassSurface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 10.dp),
+                .padding(vertical = 10.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
                 ),
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

@@ -2,7 +2,10 @@ package com.mangaflow.app.presentation.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -27,6 +30,23 @@ class MangaFlowAppState(
     val navController: NavHostController
 ) {
     val topLevelDestinations: List<TopLevelDestination> = TopLevelDestination.entries
+
+    var pendingSearchGenre: String? by mutableStateOf(null)
+        private set
+
+    fun navigateToSearchWithGenre(genre: String) {
+        val cleaned = genre.trim()
+        if (cleaned.isNotEmpty()) {
+            pendingSearchGenre = cleaned
+        }
+        navigateToTopLevelDestination(TopLevelDestination.SEARCH)
+    }
+
+    fun consumePendingSearchGenre(): String? {
+        val value = pendingSearchGenre
+        pendingSearchGenre = null
+        return value
+    }
 
     val currentDestination: NavDestination?
         @Composable get() = navController.currentBackStackEntryAsState().value?.destination

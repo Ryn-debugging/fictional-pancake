@@ -42,6 +42,11 @@ data class SourceCatalogUiState(
     val supportsSortTabs: Boolean = false,
     val query: String = "",
     val sortBy: SourceBrowseSort = SourceBrowseSort.POPULAR,
+    val availableFilters: com.mangaflow.app.domain.source.SourceFilterMetadata =
+        com.mangaflow.app.domain.source.SourceFilterMetadata.EMPTY,
+    val includedGenres: Set<String> = emptySet(),
+    val excludedGenres: Set<String> = emptySet(),
+    val selectedStatusName: String? = null,
     val items: List<SourceCatalogItemUi> = emptyList(),
     val page: Int = 1,
     val hasNextPage: Boolean = false,
@@ -55,6 +60,12 @@ data class SourceCatalogUiState(
     val addingMangaKeys: Set<String> = emptySet(),
     val noticeMessage: String? = null
 ) {
+    val activeFilterCount: Int
+        get() = includedGenres.size + excludedGenres.size + if (!selectedStatusName.isNullOrBlank()) 1 else 0
+
+    val hasActiveFilters: Boolean
+        get() = activeFilterCount > 0
+
     val asLoadState: UiLoadState<SourceCatalogUiState>
         get() = when {
             isLoadingInitial && items.isEmpty() -> UiLoadState.Loading
@@ -65,8 +76,9 @@ data class SourceCatalogUiState(
 
 /**
  * Reactive ViewModel powering [SourceCatalogScreen]: automatically loads the source's main
- * popular/latest manhwa catalog on open, supports in-source search, infinite scroll pagination,
- * one-tap library addition, and auto-caching details before navigating to MangaDetailScreen.
+ * popular/latest manhwa catalog on open, supports in-source search, native genre/status filtering,
+ * infinite scroll pagination, one-tap library addition, and auto-caching details before navigating
+ * to MangaDetailScreen.
  */
 class SourceCatalogViewModel(
     private val sourceEngine: MangaSourceEngine,
@@ -100,6 +112,10 @@ class SourceCatalogViewModel(
             val config = runCatching { sourceEngine.getConfiguration(normalized) }.getOrNull()
             val metadata = connector?.metadata
             val resolvedBaseUrl = config?.baseUrlOverride?.takeIf { it.isNotBlank() } ?: metadata?.baseUrl
+            val filterMetadata = runCatching {
+                sourceEngine.getSourceFilterMetadata(normalized)
+            }.getOrDefault(com.mangaflow.app.domain.source.SourceFilterMetadata.EMPTY)
+
             _uiState.update {
                 it.copy(
                     sourceId = normalized,
@@ -109,6 +125,10 @@ class SourceCatalogViewModel(
                     connectorType = metadata?.connectorType ?: SourceConnectorType.AUTHORIZED_JSON,
                     supportsSortTabs = metadata?.connectorType == SourceConnectorType.MANGADEX_API ||
                         (connector as? com.mangaflow.app.data.extension.ExtensionConnectorAdapter)?.supportsLatest == true,
+                    availableFilters = filterMetadata,
+                    includedGenres = emptySet(),
+                    excludedGenres = emptySet(),
+                    selectedStatusName = null,
                     isLoadingInitial = true,
                     loadError = null,
                     loadMoreError = null,
@@ -176,6 +196,37 @@ class SourceCatalogViewModel(
         if (wasNonEmpty) {
             loadPage(page = 1, append = false)
         }
+    }
+
+    /**
+     * Single-batch filter application: updates active genre/status filters and triggers
+     * exactly one catalog page reload.
+     */
+    fun applyFilters(
+        includedGenres: Set<String>,
+        excludedGenres: Set<String>,
+        statusName: String?
+    ) {
+        _uiState.update {
+            it.copy(
+                includedGenres = includedGenres,
+                excludedGenres = excludedGenres,
+                selectedStatusName = statusName?.trim()?.takeIf { s -> s.isNotEmpty() }
+            )
+        }
+        loadPage(page = 1, append = false)
+    }
+
+    fun clearFilters() {
+        if (!_uiState.value.hasActiveFilters) return
+        _uiState.update {
+            it.copy(
+                includedGenres = emptySet(),
+                excludedGenres = emptySet(),
+                selectedStatusName = null
+            )
+        }
+        loadPage(page = 1, append = false)
     }
 
     fun refresh() {
@@ -297,8 +348,12 @@ class SourceCatalogViewModel(
         val sourceId = activeSourceId ?: return
         fetchJob?.cancel()
         fetchJob = viewModelScope.launch {
-            val currentQuery = _uiState.value.query.trim()
-            val currentSort = _uiState.value.sortBy
+            val currentState = _uiState.value
+            val currentQuery = currentState.query.trim()
+            val currentSort = currentState.sortBy
+            val currentIncluded = currentState.includedGenres
+            val currentExcluded = currentState.excludedGenres
+            val currentStatus = currentState.selectedStatusName
             _uiState.update {
                 if (append) {
                     it.copy(isLoadingMore = true, loadMoreError = null)
@@ -320,7 +375,10 @@ class SourceCatalogViewModel(
                         query = SourceSearchQuery(
                             query = currentQuery,
                             page = page,
-                            sortBy = currentSort
+                            sortBy = currentSort,
+                            includedGenres = currentIncluded,
+                            excludedGenres = currentExcluded,
+                            statusFilterName = currentStatus
                         )
                     )
                 ) {

@@ -2,6 +2,7 @@ package com.mangaflow.app.presentation.statistics
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BarChart
@@ -18,7 +20,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -34,11 +35,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mangaflow.app.R
 import com.mangaflow.app.core.common.UiLoadState
 import com.mangaflow.app.core.designsystem.component.EmptyStateView
 import com.mangaflow.app.core.designsystem.component.ErrorStateView
 import com.mangaflow.app.core.designsystem.component.LoadingStateView
+import com.mangaflow.app.core.designsystem.component.PokachiGlassIconButton
+import com.mangaflow.app.core.designsystem.component.PokachiGlassSurface
 import com.mangaflow.app.core.designsystem.component.ReadingProgressBar
 import com.mangaflow.app.core.designsystem.component.SectionHeader
 import com.mangaflow.app.core.designsystem.component.accentColor
@@ -70,17 +74,20 @@ fun StatisticsScreen(
                 title = {
                     Text(
                         text = stringResource(R.string.nav_statistics),
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     )
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("nav_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.nav_back)
+                    Box(modifier = Modifier.padding(start = 10.dp)) {
+                        PokachiGlassIconButton(
+                            onClick = onNavigateBack,
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                            size = 34.dp,
+                            modifier = Modifier.testTag("nav_back_button")
                         )
                     }
                 },
@@ -128,7 +135,11 @@ fun StatisticsScreen(
 
                 is UiLoadState.Success -> {
                     val summary = state.data
-                    if (summary.totalLibraryManga == 0 && summary.totalPagesRead == 0) {
+                    val hasAnyReadingActivity = summary.totalPagesRead > 0 ||
+                        summary.totalChaptersCompleted > 0 ||
+                        summary.recent7DaysChaptersRead > 0 ||
+                        summary.recentHistory.isNotEmpty()
+                    if (summary.totalLibraryManga == 0 && !hasAnyReadingActivity) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -147,12 +158,22 @@ fun StatisticsScreen(
                                 .fillMaxSize()
                                 .testTag("statistics_content_list"),
                             contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            // 1. Collection Overview (Library titles only)
                             item(key = "overview_tiles") {
                                 OverviewMetricsCard(summary = summary)
                             }
 
+                            // 2. Reading Activity (All reading, including Search & Extensions)
+                            item(key = "weekly_activity") {
+                                WeeklyReadingActivityCard(
+                                    summary = summary,
+                                    onOpenDownloads = onOpenDownloads
+                                )
+                            }
+
+                            // 3. Reading Status Distribution (Library titles only)
                             item(key = "status_breakdown") {
                                 StatusDistributionCard(summary = summary)
                             }
@@ -161,13 +182,6 @@ fun StatisticsScreen(
                                 item(key = "source_breakdown") {
                                     SourceDistributionCard(summary = summary)
                                 }
-                            }
-
-                            item(key = "weekly_activity") {
-                                WeeklyReadingActivityCard(
-                                    summary = summary,
-                                    onOpenDownloads = onOpenDownloads
-                                )
                             }
 
                             if (summary.recentHistory.isNotEmpty()) {
@@ -185,7 +199,7 @@ fun StatisticsScreen(
                                     Card(
                                         onClick = { onOpenMangaDetail(item.manga.id) },
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = MaterialTheme.shapes.medium,
+                                        shape = RoundedCornerShape(16.dp),
                                         colors = CardDefaults.cardColors(
                                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                                         )
@@ -246,26 +260,31 @@ private fun OverviewMetricsCard(
     summary: ReadingStatisticsSummary,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    PokachiGlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("statistics_overview_card"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = RoundedCornerShape(22.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Collection Overview",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Collection Overview",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Saved in Library only",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -277,13 +296,13 @@ private fun OverviewMetricsCard(
                     modifier = Modifier.weight(1f)
                 )
                 MetricTile(
-                    value = "${summary.totalChaptersCompleted}/${summary.totalChaptersInLibrary}",
-                    label = "Chapters Read",
+                    value = "${summary.libraryChaptersCompleted}/${summary.totalChaptersInLibrary}",
+                    label = "Library Ch.",
                     modifier = Modifier.weight(1f)
                 )
                 MetricTile(
-                    value = summary.totalPagesRead.toString(),
-                    label = "Pages Read",
+                    value = summary.favoritesCount.toString(),
+                    label = "Favorites",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -291,9 +310,17 @@ private fun OverviewMetricsCard(
             ReadingProgressBar(
                 progress = summary.overallCompletionPercent / 100f,
                 trackHeight = 8.dp,
-                leadingLabel = "Overall Completion • ${summary.favoritesCount} Favorite(s)",
+                leadingLabel = "Library Completion",
                 trailingLabel = "${summary.overallCompletionPercent}%"
             )
+
+            if (summary.totalLibraryManga == 0 && (summary.totalPagesRead > 0 || summary.totalChaptersCompleted > 0)) {
+                Text(
+                    text = "No titles saved in Library yet — reading from Search & Extensions is tracked in Reading Activity below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -304,14 +331,11 @@ private fun StatusDistributionCard(
     modifier: Modifier = Modifier
 ) {
     val total = summary.totalLibraryManga.coerceAtLeast(1)
-    Card(
+    PokachiGlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("statistics_status_card"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = RoundedCornerShape(22.dp)
     ) {
         Column(
             modifier = Modifier
@@ -319,11 +343,19 @@ private fun StatusDistributionCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Reading Status Distribution",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Reading Status Distribution",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Library titles only",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             ReadingStatus.entries.forEach { status ->
                 val count = summary.statusCounts[status] ?: 0
@@ -345,14 +377,11 @@ private fun SourceDistributionCard(
     modifier: Modifier = Modifier
 ) {
     val total = summary.totalLibraryManga.coerceAtLeast(1)
-    Card(
+    PokachiGlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("statistics_source_card"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = RoundedCornerShape(22.dp)
     ) {
         Column(
             modifier = Modifier
@@ -360,11 +389,19 @@ private fun SourceDistributionCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Sources Breakdown",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Sources Breakdown",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Library titles by source",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             summary.sourceBreakdown.forEach { source ->
                 ReadingProgressBar(
@@ -384,14 +421,11 @@ private fun WeeklyReadingActivityCard(
     onOpenDownloads: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    PokachiGlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("statistics_activity_card"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        )
+        shape = RoundedCornerShape(22.dp)
     ) {
         Column(
             modifier = Modifier
@@ -399,11 +433,40 @@ private fun WeeklyReadingActivityCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "Last 7 Days & Offline Readiness",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Reading Activity",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "All reading • includes Search & Extensions",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricTile(
+                    value = summary.totalChaptersCompleted.toString(),
+                    label = "Completed Ch.",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    value = summary.totalPagesRead.toString(),
+                    label = "Pages Read",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    value = summary.activeReadingDaysAllTime.toString(),
+                    label = "Active Days",
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -420,8 +483,8 @@ private fun WeeklyReadingActivityCard(
                     modifier = Modifier.weight(1f)
                 )
                 MetricTile(
-                    value = summary.completedDownloadsCount.toString(),
-                    label = "Offline Ch.",
+                    value = summary.activeReadingDays7d.toString(),
+                    label = "7d Active Days",
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -434,11 +497,11 @@ private fun WeeklyReadingActivityCard(
                     summary.dailyActivity.forEach { bucket ->
                         Surface(
                             modifier = Modifier.weight(1f),
-                            shape = MaterialTheme.shapes.small,
+                            shape = RoundedCornerShape(10.dp),
                             color = if (bucket.chaptersRead > 0) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.surfaceVariant
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                             }
                         ) {
                             Column(
@@ -448,8 +511,9 @@ private fun WeeklyReadingActivityCard(
                                 Text(
                                     text = bucket.chaptersRead.toString(),
                                     style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
                                     color = if (bucket.chaptersRead > 0) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                        MaterialTheme.colorScheme.onPrimary
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }
@@ -457,7 +521,11 @@ private fun WeeklyReadingActivityCard(
                                 Text(
                                     text = bucket.label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (bucket.chaptersRead > 0) {
+                                        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
                         }
@@ -471,7 +539,7 @@ private fun WeeklyReadingActivityCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Offline Storage: ${formatStorageBytes(summary.downloadedBytes)}",
+                    text = "Offline: ${summary.completedDownloadsCount} ch • ${formatStorageBytes(summary.downloadedBytes)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -496,8 +564,8 @@ private fun MetricTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
@@ -514,7 +582,8 @@ private fun MetricTile(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
